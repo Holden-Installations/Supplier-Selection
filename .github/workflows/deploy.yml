@@ -20,5 +20,6 @@ jobs:
     with:
       app_id: '11846662'
       app_name: 'Supplier Selection'
+      multi_folder: true
     secrets:
       MONDAY_API_TOKEN: ${{ secrets.MONDAY_API_TOKEN }}
