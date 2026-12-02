@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Supplier Selection — Board View</title>
+<script src="./js/monitoring.js" data-app="Supplier Selection"></script>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 <script>
@@ -71,6 +72,10 @@ const DEFAULT_BOARD_ID = 5101746025;
 
 const monday = window.mondaySdk();
 try { monday.setApiVersion('2026-04'); } catch (e) {}
+// Error monitoring lives in js/monitoring.js (loaded first in the page head).
+// If that file ever fails to load, these do-nothing stand-ins keep the board view working.
+const AM = window.AppMonitoring || { attach() {}, wrapApiCall(p) { return p; }, reportApiFailure(e) { return e; }, reportLoadFailure() {}, report() {} };
+AM.attach(monday);
 
 const TONE = {
   green:  { bg:'#e6f9f1', color:'#067a4a', accent:'#00c875' },
@@ -167,7 +172,7 @@ async function loadBoard(){
   state.error = null;
   render();
   try {
-    const res = await monday.api(boardQuery(state.boardId));
+    const res = await AM.wrapApiCall(monday.api(boardQuery(state.boardId)));
     const board = (((res || {}).data || {}).boards || [])[0];
     if (!board) throw new Error('Board ' + state.boardId + ' not returned — check that the app has boards:read scope and access to this board.');
     state.pkgs = buildTree(board);
@@ -175,6 +180,7 @@ async function loadBoard(){
     // default: expand first active package on first load
     if (Object.keys(state.open).length === 0 && state.pkgs.length) state.open[state.pkgs[0].id] = true;
   } catch (e) {
+    AM.reportLoadFailure(e, "Couldn't load the board");
     state.error = (e && e.message) ? e.message : 'Could not load the board.';
   }
   state.loading = false;
@@ -243,7 +249,13 @@ function bidModel(b){
 async function changeCols(itemId, columnValues){
   const cv = JSON.stringify(JSON.stringify(columnValues));
   const q = `mutation { change_multiple_column_values(board_id: ${state.boardId}, item_id: ${itemId}, column_values: ${cv}, create_labels_if_missing: false) { id } }`;
-  return monday.api(q);
+  const res = await AM.wrapApiCall(monday.api(q));
+  // monday reports a refused change as an "errors" reply, not as a rejected promise. Without this
+  // check the screens said "RFQ approved" / "Awarded" even when monday had refused the change.
+  if (res && res.errors && res.errors.length && !(res.data && res.data.change_multiple_column_values)) {
+    throw AM.reportApiFailure(new Error('monday refused the change: ' + res.errors.map(e => e.message).join('; ')));
+  }
+  return res;
 }
 
 async function confirmBox(message){
