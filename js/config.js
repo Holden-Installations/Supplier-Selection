@@ -34,7 +34,5 @@ const COLS = {
   selected: "boolean_mm5zjgjm",
   confidence: "numeric_mm5zcf3a",
 };
-const CLOSED_GRO;
-
-UP_ID = "group_mm5zx8vr";
+const CLOSED_GROUP_ID = "group_mm5zx8vr";
 const DEFAULT_BOARD_ID = 5109239190;
