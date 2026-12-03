@@ -1,20 +1,59 @@
+wireEvents();
 
+function applyContext(context) {
+  const boardId = Number(context?.boardId || context?.boardIds?.[0]);
 
-      /* --------------------------------- boot -------------------------------- */
-      monday.listen("context", (res) => {
-        const ctx = (res && res.data) || {};
-        const bid = ctx.boardId || (ctx.boardIds && ctx.boardIds[0]);
-        if (bid && Number(bid) !== Number(state.boardId)) {
-          state.boardId = Number(bid);
-          loadBoard();
-        }
-      });
-      // events: re-pull when the board changes (n8n writes land live)
-      try {
-        monday.listen("events", () => loadBoard());
-      } catch (e) {}
-      setInterval(() => {
-        if (!document.hidden && !state.drawer) loadBoard();
-      }, 60000);
-      loadBoard();
-    
+  if (!boardId || boardId === state.contextBoard) return;
+
+  state.contextBoard = boardId;
+  state.error = null;
+
+  if (boardId !== BOARD_ID) {
+    state.loading = false;
+    render();
+    return;
+  }
+
+  loadBoard();
+}
+
+monday.listen("context", (res) => {
+  applyContext(res?.data);
+});
+
+monday
+  .get("context")
+  .then((res) => {
+    if (state.contextBoard == null) {
+      applyContext(res?.data);
+    }
+
+    if (state.contextBoard == null) {
+      state.error = "Unable to identify the current board.";
+      render();
+    }
+  })
+  .catch((error) => {
+    if (state.contextBoard == null) {
+      state.error = "Could not retrieve board context.";
+      AM.reportLoadFailure(error, state.error);
+      render();
+    }
+  });
+
+let refreshTimer;
+
+monday.listen("events", () => {
+  if (document.hidden || state.contextBoard !== BOARD_ID) return;
+
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(loadBoard, 1000);
+});
+
+setInterval(() => {
+  if (!document.hidden && state.contextBoard === BOARD_ID) {
+    loadBoard();
+  }
+}, 60000);
+
+render();
