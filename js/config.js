@@ -1,5 +1,4 @@
-
-      /* =========================================================================
+/* =========================================================================
    Holden — Commercial | Supplier Selection  (monday.com Board View app)
 
    Board model (multi-level board, item terminology "Packages"):
@@ -21,19 +20,21 @@
    Everything else is read-only and driven by the automations.
    ========================================================================= */
 
-      const COLS = {
-        bidSpecs: "file_mm5z30aq",
-        supplier: "board_relation_mm5zt5hb",
-        contacts: "lookup_mm5zne0d",
-        rfqSent: "date_mm5zwzgf",
-        quoteReqd: "date_mm6hfwrm",
-        received: "date_mm5zw9dc",
-        status: "color_mm6hhv2y",
-        pkgBudget: "lookup_mm5zhake",
-        quoteFile: "file_mm5zk3m2",
-        bidAmount: "numeric_mm5z75jd",
-        selected: "boolean_mm5zjgjm",
-        confidence: "numeric_mm5zcf3a",
-      };
-      const CLOSED_GROUP_ID = "group_mm5zx8vr";
-      const DEFAULT_BOARD_ID = 5101746025;
+const COLS = {
+  bidSpecs: "file_mm5z30aq",
+  supplier: "board_relation_mm5zt5hb",
+  contacts: "lookup_mm5zne0d",
+  rfqSent: "date_mm5zwzgf",
+  quoteReqd: "date_mm6hfwrm",
+  received: "date_mm5zw9dc",
+  status: "color_mm6hhv2y",
+  pkgBudget: "lookup_mm5zhake",
+  quoteFile: "file_mm5zk3m2",
+  bidAmount: "numeric_mm5z75jd",
+  selected: "boolean_mm5zjgjm",
+  confidence: "numeric_mm5zcf3a",
+};
+const CLOSED_GRO;
+
+UP_ID = "group_mm5zx8vr";
+const DEFAULT_BOARD_ID = 5109239190;
