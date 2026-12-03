@@ -243,3 +243,25 @@ footer {
   background: #e6f1fd;
   color: #0058b8;
 }
+
+.add-subscope {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.add-subscope input {
+  flex: 1;
+  max-width: 350px;
+}
+
+.add-subscope-btn {
+  background: #0073ea;
+  color: white;
+  border-color: #0073ea;
+  font-weight: 600;
+}
+
+.add-subscope-btn:hover {
+  background: #0060c2;
+}

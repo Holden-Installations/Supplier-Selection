@@ -10,6 +10,11 @@ function wireEvents() {
       return;
     }
 
+    if (button.dataset.addSubscope) {
+      addSubscope(button.dataset.addSubscope);
+      return;
+    }
+
     if (button.dataset.quotations) {
       const id = button.dataset.quotations;
 

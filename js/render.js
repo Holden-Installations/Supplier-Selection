@@ -172,6 +172,22 @@ function scopeCard(scope, children) {
             </thead>
             <tbody>
               ${children.map(subScopeRow).join("")}
+
+<tr>
+  <td colspan="5">
+    <div class="add-subscope">
+      <input
+        id="subscope-${esc(scope.id)}"
+        placeholder="New sub-scope name"
+        aria-label="New sub-scope name">
+      <button
+        class="add-subscope-btn"
+        data-add-subscope="${esc(scope.id)}">
+        + Add Sub-scope
+      </button>
+    </div>
+  </td>
+</tr>
             </tbody>
           </table>
         </div>
