@@ -17,9 +17,19 @@ const ITEM_FIELDS = `
       id
       text
       ... on BoardRelationValue {
-        linked_items { id name }
-        display_value
-      }
+  linked_items { id name }
+  display_value
+}
+... on FileValue {
+  files {
+    __typename
+    ... on FileAssetValue {
+      asset_id
+      name
+      asset { url }
+    }
+  }
+}
     }
   }
 `;
@@ -120,6 +130,7 @@ function subScopeModel(item) {
     quotationRaw,
     quotationData: quotationData.data,
     quotationError: quotationData.error,
+    quotationFiles: quotationFilesOf(item),
   };
 }
 
