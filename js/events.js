@@ -10,6 +10,19 @@ function wireEvents() {
       return;
     }
 
+    if (button.dataset.quotations) {
+      const id = button.dataset.quotations;
+
+      if (state.expandedQuotations.has(id)) {
+        state.expandedQuotations.delete(id);
+      } else {
+        state.expandedQuotations.add(id);
+      }
+
+      renderResults();
+      return;
+    }
+
     if (button.dataset.toggle) {
       const id = button.dataset.toggle;
 

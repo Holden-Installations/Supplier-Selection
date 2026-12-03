@@ -183,21 +183,49 @@ function scopeCard(scope, children) {
 }
 
 function subScopeRow(child) {
+  const expanded = state.expandedQuotations.has(child.id);
+  const count = child.quotationData?.quotations.length || 0;
+
   return `
     <tr>
       <td>${esc(child.name)}</td>
+
       <td class="${child.supplier ? "" : "muted"}">
         ${esc(child.supplier || "Unassigned")}
       </td>
+
       <td>${statusLabel(child.status)}</td>
+
       <td>${esc(money(child.value))}</td>
+
       <td>
-        <button data-item="${esc(child.id)}"
-          aria-label="Open ${esc(child.name)}">
-          Open
-        </button>
+        <div class="row-actions">
+          <button
+            class="quotation-toggle"
+            data-quotations="${esc(child.id)}"
+            aria-expanded="${expanded}">
+            ${expanded ? "▾" : "▸"}
+            Quotations (${count})
+          </button>
+
+          <button data-item="${esc(child.id)}">
+            Open
+          </button>
+        </div>
       </td>
     </tr>
+
+    ${
+      expanded
+        ? `
+      <tr class="quotation-detail">
+        <td colspan="5">
+          ${quotationPanel(child)}
+        </td>
+      </tr>
+    `
+        : ""
+    }
   `;
 }
 

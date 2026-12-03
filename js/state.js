@@ -3,6 +3,7 @@ const state = {
   error: null,
   scopes: [],
   expanded: new Set(),
+  expandedQuotations: new Set(),
   project: "All",
   status: "All",
   search: "",
