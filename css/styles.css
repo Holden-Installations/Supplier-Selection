@@ -185,3 +185,61 @@ footer {
     grid-column: 1 / -1;
   }
 }
+.row-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.quotation-toggle {
+  background: #e6f1fd;
+  color: #0058b8;
+  border-color: #c9dfff;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.quotation-detail > td {
+  padding: 16px 24px;
+  background: #f6f8fc;
+}
+
+.quotation-panel {
+  background: white;
+  border: 1px solid #e6e9ef;
+  border-left: 4px solid #0073ea;
+  border-radius: 8px;
+  overflow-x: auto;
+}
+
+.quotation-header {
+  padding: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.quotation-header h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.quotation-empty {
+  padding: 24px;
+  color: #676879;
+  text-align: center;
+}
+
+.selected-quotation {
+  background: #e6f9f1;
+}
+
+.status[data-status="Selected"] {
+  background: #e6f9f1;
+  color: #067a4a;
+}
+
+.status[data-status="Received"] {
+  background: #e6f1fd;
+  color: #0058b8;
+}
