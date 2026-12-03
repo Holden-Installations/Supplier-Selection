@@ -10,6 +10,16 @@ function wireEvents() {
       return;
     }
 
+    if (button.dataset.addQuote) {
+      openQuotationEditor(button.dataset.addQuote);
+      return;
+    }
+
+    if (button.dataset.editQuote) {
+      openQuotationEditor(button.dataset.quoteItem, button.dataset.editQuote);
+      return;
+    }
+
     if (button.dataset.addSubscope) {
       addSubscope(button.dataset.addSubscope);
       return;
