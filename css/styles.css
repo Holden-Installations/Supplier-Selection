@@ -1,0 +1,74 @@
+
+      body {
+        margin: 0;
+        background: #f6f7fb;
+        color: #323338;
+        font-family:
+          "Figtree",
+          -apple-system,
+          "Helvetica Neue",
+          Arial,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      input,
+      button,
+      select,
+      textarea,
+      h1,
+      h2,
+      h3,
+      h4,
+      p,
+      span,
+      div {
+        font-family:
+          "Figtree",
+          -apple-system,
+          "Helvetica Neue",
+          Arial,
+          sans-serif;
+      }
+      a {
+        color: #0073ea;
+        text-decoration: none;
+      }
+      a:hover {
+        color: #0060c2;
+        text-decoration: underline;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      .pkg-head:hover {
+        background: #fafbfd;
+      }
+      .flt:hover {
+        filter: brightness(0.97);
+      }
+      .act-btn:hover {
+        filter: brightness(0.96);
+      }
+      .x-btn:hover {
+        background: #eceff5;
+      }
+      .spec-x:hover {
+        color: #b8324a !important;
+      }
+      .attach-btn:hover {
+        border-color: #0073ea !important;
+        color: #0073ea !important;
+      }
+      .award-btn:hover {
+        background: #0060c2 !important;
+      }
+      input.search:focus {
+        outline: none;
+        border-color: #0073ea;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+    
