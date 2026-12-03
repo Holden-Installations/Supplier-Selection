@@ -105,6 +105,9 @@ function scopeModel(item) {
 function subScopeModel(item) {
   const supplierCol = colOf(item, SUB_COLS.supplier);
 
+  const quotationRaw = textOf(item, SUB_COLS.quotations);
+  const quotationData = parseQuotationData(quotationRaw);
+
   return {
     id: String(item.id),
     name: item.name,
@@ -114,6 +117,9 @@ function subScopeModel(item) {
       "",
     value: numOf(item, SUB_COLS.value),
     status: textOf(item, SUB_COLS.status),
+    quotationRaw,
+    quotationData: quotationData.data,
+    quotationError: quotationData.error,
   };
 }
 
