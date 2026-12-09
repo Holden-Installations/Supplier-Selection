@@ -224,6 +224,10 @@ function subScopeRow(child) {
             Quotations (${count})
           </button>
 
+          <button data-edit-subscope="${esc(child.id)}">
+            Edit
+          </button>
+
           <button data-item="${esc(child.id)}">
             Open
           </button>
