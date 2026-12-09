@@ -20,6 +20,11 @@ function wireEvents() {
       return;
     }
 
+    if (button.dataset.editSubscope) {
+      openSubscopeEditor(button.dataset.editSubscope);
+      return;
+    }
+
     if (button.dataset.addSubscope) {
       addSubscope(button.dataset.addSubscope);
       return;
