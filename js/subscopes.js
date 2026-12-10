@@ -65,16 +65,6 @@ async function addSubscope(scopeId) {
   }
 }
 
-
-const SUBSCOPE_STATUSES = [
-  "Not Started",
-  "Awaiting Quotation",
-  "Under Review",
-  "Supplier Selected",
-  "Order Placed",
-  "Blocked",
-];
-
 async function readSubscopeForEdit(itemId) {
   const data = await queryMonday(`
     query {
@@ -132,9 +122,7 @@ async function updateSubscope(itemId, values, original) {
   const latest = await readSubscopeForEdit(itemId);
 
   if (subscopeEditSnapshot(latest) !== original) {
-    throw new Error(
-      "This sub-scope has changed. Close and reopen the editor."
-    );
+    throw new Error("This sub-scope has changed. Reopen the editor.");
   }
 
   const name = values.name.trim();
@@ -147,44 +135,13 @@ async function updateSubscope(itemId, values, original) {
     latest.parent_item.subitems.some(
       (child) =>
         String(child.id) !== String(itemId) &&
-        child.name.trim().toLowerCase() === name.toLowerCase()
+        child.name.trim().toLowerCase() === name.toLowerCase(),
     )
   ) {
     throw new Error("This sub-scope name already exists.");
   }
 
-  if (
-    values.value !== null &&
-    (!Number.isFinite(values.value) || values.value < 0)
-  ) {
-    throw new Error("Enter a valid agreed value.");
-  }
-
-  if (
-    values.status &&
-    !SUBSCOPE_STATUSES.includes(values.status)
-  ) {
-    throw new Error("Invalid status.");
-  }
-
-  const columns = {};
-
-  if (name !== latest.name) {
-    columns.name = name;
-  }
-
-  if (values.value !== numOf(latest, SUB_COLS.value)) {
-    columns[SUB_COLS.value] =
-      values.value === null ? "" : String(values.value);
-  }
-
-  if (values.status !== textOf(latest, SUB_COLS.status)) {
-    columns[SUB_COLS.status] = values.status
-      ? { label: values.status }
-      : null;
-  }
-
-  if (!Object.keys(columns).length) return;
+  if (name === latest.name) return;
 
   if (state.contextBoard !== BOARD_ID) {
     throw new Error("Board context has changed.");
@@ -195,29 +152,21 @@ async function updateSubscope(itemId, values, original) {
       change_multiple_column_values(
         board_id: ${SUBITEM_BOARD_ID}
         item_id: ${JSON.stringify(String(itemId))}
-        column_values: ${JSON.stringify(JSON.stringify(columns))}
-        create_labels_if_missing: false
+        column_values: ${JSON.stringify(JSON.stringify({ name }))}
       ) {
         id
       }
     }
   `);
 
-  if (
-    String(result?.change_multiple_column_values?.id) !==
-    String(itemId)
-  ) {
-    throw new Error("Update was not confirmed.");
+  if (String(result?.change_multiple_column_values?.id) !== String(itemId)) {
+    throw new Error("Name update was not confirmed.");
   }
 
   const saved = await readSubscopeForEdit(itemId);
 
-  if (
-    saved.name !== name ||
-    numOf(saved, SUB_COLS.value) !== values.value ||
-    textOf(saved, SUB_COLS.status) !== values.status
-  ) {
-    throw new Error("Unable to verify saved values. Refresh the board.");
+  if (saved.name !== name) {
+    throw new Error("Unable to verify saved name.");
   }
 }
 
@@ -238,9 +187,7 @@ function subscopeArchiveBlockers(item) {
     blockers.push("Recorded date");
   }
 
-  const parsed = parseQuotationData(
-    textOf(item, SUB_COLS.quotations)
-  );
+  const parsed = parseQuotationData(textOf(item, SUB_COLS.quotations));
 
   if (
     parsed.error ||
@@ -294,17 +241,13 @@ async function archiveSubscope(itemId, original) {
   const latest = await readSubscopeForEdit(itemId);
 
   if (subscopeEditSnapshot(latest) !== original) {
-    throw new Error(
-      "This sub-scope has changed. Reopen the editor."
-    );
+    throw new Error("This sub-scope has changed. Reopen the editor.");
   }
 
   const blockers = subscopeArchiveBlockers(latest);
 
   if (blockers.length) {
-    throw new Error(
-      "Cannot archive: " + blockers.join(", ") + "."
-    );
+    throw new Error("Cannot archive: " + blockers.join(", ") + ".");
   }
 
   if (state.contextBoard !== BOARD_ID) {
@@ -342,11 +285,7 @@ async function openSubscopeEditor(itemId) {
 
   document.body.appendChild(dialog);
 
-  dialog.addEventListener(
-    "close",
-    () => dialog.remove(),
-    { once: true }
-  );
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
 
   dialog.showModal();
 
@@ -356,16 +295,6 @@ async function openSubscopeEditor(itemId) {
     if (!dialog.open) return;
 
     const original = subscopeEditSnapshot(item);
-    const value = numOf(item, SUB_COLS.value);
-    const status = textOf(item, SUB_COLS.status);
-
-    const statuses = [
-      "",
-      ...new Set([
-        ...SUBSCOPE_STATUSES,
-        ...(status ? [status] : []),
-      ]),
-    ];
 
     dialog.innerHTML = `
       <form id="subscopeEditForm">
@@ -380,25 +309,17 @@ async function openSubscopeEditor(itemId) {
           required
         >
 
-        <label for="subscopeValue">Agreed value (€)</label>
-        <input
-          id="subscopeValue"
-          name="value"
-          type="number"
-          min="0"
-          step="0.01"
-          value="${esc(value ?? "")}"
-        >
+        <label>Specification files</label>
 
-        <label for="subscopeStatus">Status</label>
-        <select id="subscopeStatus" name="status">
-          ${statuses.map((s) => `
-            <option value="${esc(s)}"
-              ${s === status ? "selected" : ""}>
-              ${esc(s || "Not recorded")}
-            </option>
-          `).join("")}
-        </select>
+        <div id="subscopeSpecifications"></div>
+
+        <button type="button" id="uploadSubscopeSpecification">
+          + Attach Specification
+        </button>
+
+        <button type="button" id="refreshSubscopeSpecifications">
+          Refresh Documents
+        </button>
 
         <p id="subscopeEditError" role="alert"
           style="color:#b8324a;margin:0"></p>
@@ -431,12 +352,75 @@ async function openSubscopeEditor(itemId) {
 
     let busy = false;
     let archiveArmed = false;
+    const uploadSpecification = dialog.querySelector(
+      "#uploadSubscopeSpecification",
+    );
+
+    const refreshSpecification = dialog.querySelector(
+      "#refreshSubscopeSpecifications",
+    );
+
+    async function refreshSpecificationFiles() {
+      const latest = await fetchQuotationItem(itemId);
+
+      const files = quotationFilesOf(latest, SUB_COLS.specificationFiles);
+
+      dialog.querySelector("#subscopeSpecifications").innerHTML = files.length
+        ? files.map((file) => `<div>${quotationFileLink(file)}</div>`).join("")
+        : '<p class="muted">No specification files.</p>';
+    }
+
+    uploadSpecification.onclick = async () => {
+      if (busy) return;
+
+      setBusy(true);
+      errorBox.textContent = "";
+
+      try {
+        if (state.contextBoard !== BOARD_ID) {
+          throw new Error("Board context has changed.");
+        }
+
+        await monday.execute("triggerFilesUpload", {
+          boardId: SUBITEM_BOARD_ID,
+          itemId: Number(itemId),
+          columnId: SUB_COLS.specificationFiles,
+        });
+
+        await refreshSpecificationFiles();
+      } catch (error) {
+        errorBox.textContent = error.message || String(error);
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    refreshSpecification.onclick = async () => {
+      if (busy) return;
+
+      setBusy(true);
+      errorBox.textContent = "";
+
+      try {
+        await refreshSpecificationFiles();
+      } catch (error) {
+        errorBox.textContent = error.message || String(error);
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    refreshSpecificationFiles().catch((error) => {
+      errorBox.textContent = error.message || String(error);
+    });
 
     function setBusy(value) {
       busy = value;
       save.disabled = value;
       archive.disabled = value;
       cancel.disabled = value;
+      uploadSpecification.disabled = value;
+      refreshSpecification.disabled = value;
     }
 
     cancel.onclick = () => dialog.close();
@@ -466,12 +450,8 @@ async function openSubscopeEditor(itemId) {
           itemId,
           {
             name: String(fields.get("name")),
-            value: fields.get("value") === ""
-              ? null
-              : Number(fields.get("value")),
-            status: String(fields.get("status")),
           },
-          original
+          original,
         );
 
         dialog.close();
@@ -521,7 +501,6 @@ async function openSubscopeEditor(itemId) {
         setBusy(false);
       }
     };
-
   } catch (error) {
     dialog.innerHTML = `
       <p>${esc(error.message)}</p>
