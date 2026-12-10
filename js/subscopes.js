@@ -370,29 +370,30 @@ async function openSubscopeEditor(itemId) {
         : '<p class="muted">No specification files.</p>';
     }
 
-    uploadSpecification.onclick = async () => {
+    uploadSpecification.onclick = () => {
       if (busy) return;
 
-      setBusy(true);
       errorBox.textContent = "";
 
-      try {
-        if (state.contextBoard !== BOARD_ID) {
-          throw new Error("Board context has changed.");
-        }
+      if (state.contextBoard !== BOARD_ID) {
+        errorBox.textContent = "Board context has changed.";
+        return;
+      }
 
-        await monday.execute("triggerFilesUpload", {
+      monday
+        .execute("triggerFilesUpload", {
           boardId: SUBITEM_BOARD_ID,
           itemId: Number(itemId),
           columnId: SUB_COLS.specificationFiles,
+        })
+        .then(() => {
+          if (dialog.open && !busy) {
+            return refreshSpecificationFiles();
+          }
+        })
+        .catch((error) => {
+          errorBox.textContent = error.message || String(error);
         });
-
-        await refreshSpecificationFiles();
-      } catch (error) {
-        errorBox.textContent = error.message || String(error);
-      } finally {
-        setBusy(false);
-      }
     };
 
     refreshSpecification.onclick = async () => {
