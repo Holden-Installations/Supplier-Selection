@@ -124,6 +124,7 @@ function scopeCard(scope, children) {
 
   return `
     <section class="scope-card">
+    <div class="scope-header-row">
       <button class="scope-header"
         data-toggle="${esc(scope.id)}"
         aria-expanded="${expanded}">
@@ -154,7 +155,16 @@ function scopeCard(scope, children) {
         </span>
 
         ${statusLabel(scope.status)}
-      </button>
+        </button>
+
+        <button
+          type="button"
+          class="edit-budget-btn"
+          data-edit-budget="${esc(scope.id)}">
+          Edit Budget
+        </button>
+
+        </div>
 
       ${
         expanded

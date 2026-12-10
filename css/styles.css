@@ -390,3 +390,27 @@ footer {
   flex-direction: column;
   gap: 6px;
 }
+
+.scope-header-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.edit-budget-btn {
+  margin-right: 16px;
+  white-space: nowrap;
+  font-weight: 600;
+  color: #0073ea;
+}
+
+@media (max-width: 900px) {
+  .scope-header-row {
+    grid-template-columns: 1fr;
+  }
+
+  .edit-budget-btn {
+    justify-self: end;
+    margin: 0 16px 12px;
+  }
+}
