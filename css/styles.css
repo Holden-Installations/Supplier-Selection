@@ -414,3 +414,46 @@ footer {
     margin: 0 16px 12px;
   }
 }
+
+.scope-toggle {
+  background: transparent;
+  border: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.budget-cell {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 6px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.budget-cell:hover {
+  border-color: #c3c6d4;
+  background: #f5f6f8;
+}
+
+.budget-cell.editing {
+  border-color: #0073ea;
+  background: white;
+}
+
+.budget-cell input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font: inherit;
+  padding: 4px;
+  outline: none;
+  border: none;
+}
