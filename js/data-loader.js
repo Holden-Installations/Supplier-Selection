@@ -131,6 +131,8 @@ function subScopeModel(item) {
     quotationData: quotationData.data,
     quotationError: quotationData.error,
     quotationFiles: quotationFilesOf(item),
+    specificationFiles: quotationFilesOf(item, SUB_COLS.specificationFiles),
+    supplierIds: (supplierCol.linked_items || []).map((s) => String(s.id)),
   };
 }
 

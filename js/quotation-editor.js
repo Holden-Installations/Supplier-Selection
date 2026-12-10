@@ -1,3 +1,39 @@
+function isProtectedQuotation(item, data, quote) {
+  const suppliers = colOf(item, SUB_COLS.supplier).linked_items;
+
+  if (!Array.isArray(suppliers)) {
+    throw new Error("Unable to verify assigned suppliers.");
+  }
+
+  return (
+    data.selectedQuoteId === quote.id ||
+    quote.status === "Selected" ||
+    suppliers.some((s) => String(s.id) === String(quote.supplierId))
+  );
+}
+
+function documentOptions(files, name, selected, assigned) {
+  if (!files.length) {
+    return '<p class="muted">No files uploaded.</p>';
+  }
+
+  return files
+    .map(
+      (f) => `
+    <label class="file-option">
+      <input type="checkbox"
+        name="${esc(name)}"
+        value="${esc(f.id)}"
+        ${selected.has(f.id) ? "checked" : ""}
+        ${assigned.has(f.id) ? "disabled" : ""}>
+      ${esc(f.name)}
+      ${assigned.has(f.id) ? " — already assigned" : ""}
+    </label>
+  `,
+    )
+    .join("");
+}
+
 async function openQuotationEditor(itemId, quoteId = null) {
   if (document.getElementById("quotationEditor")) return;
 
@@ -42,20 +78,22 @@ async function openQuotationEditor(itemId, quoteId = null) {
       quotationReceived: "",
       quotedValue: null,
       leadTimeDays: null,
-      status: "Not Requested",
       comments: "",
       assetIds: [],
+      specificationAssetIds: [],
     };
 
-    const files = quotationFilesOf(item);
+    const otherQuotes = data.quotations.filter((q) => q.id !== quoteId);
 
-    const assignedElsewhere = new Set(
-      data.quotations
-        .filter((q) => q.id !== quoteId)
-        .flatMap((q) => (q.assetIds || []).map(String)),
+    const usedSuppliers = new Set(otherQuotes.map((q) => String(q.supplierId)));
+
+    const assignedQuotes = new Set(
+      otherQuotes.flatMap((q) => (q.assetIds || []).map(String)),
     );
 
-    const selectedFiles = new Set((quote.assetIds || []).map(String));
+    const assignedSpecs = new Set(
+      otherQuotes.flatMap((q) => (q.specificationAssetIds || []).map(String)),
+    );
 
     dialog.innerHTML = `
       <form id="quotationForm">
@@ -63,6 +101,7 @@ async function openQuotationEditor(itemId, quoteId = null) {
         <h2>${existing ? "Edit Quotation" : "Add Supplier"}</h2>
 
         <label>Supplier</label>
+
         <select name="supplier" required>
           <option value="">Select supplier</option>
 
@@ -70,15 +109,23 @@ async function openQuotationEditor(itemId, quoteId = null) {
             .map(
               (s) => `
             <option value="${esc(s.id)}"
-              ${String(s.id) === String(quote.supplierId) ? "selected" : ""}>
+              ${String(s.id) === String(quote.supplierId) ? "selected" : ""}
+              ${
+                usedSuppliers.has(String(s.id)) &&
+                String(s.id) !== String(quote.supplierId)
+                  ? "disabled"
+                  : ""
+              }>
               ${esc(s.name)}
             </option>
           `,
             )
             .join("")}
+
         </select>
 
         <div class="quotation-fields">
+
           <label>
             RFQ Issued
             <input type="date" name="rfq"
@@ -104,39 +151,46 @@ async function openQuotationEditor(itemId, quoteId = null) {
               min="0" step="1"
               value="${esc(quote.leadTimeDays ?? "")}">
           </label>
+
         </div>
 
         <label>Commercial Comments</label>
+
         <textarea name="comments" rows="3"
           maxlength="250">${esc(quote.comments || "")}</textarea>
 
-        <h3>Associate Quotation Files</h3>
+        <div class="document-header">
+          <h3>Quotation Files</h3>
 
-        ${
-          files.length
-            ? files
-                .map(
-                  (f) => `
-            <label class="file-option">
-              <input type="checkbox" name="assets"
-                value="${esc(f.id)}"
-                ${selectedFiles.has(f.id) ? "checked" : ""}
-                ${assignedElsewhere.has(f.id) ? "disabled" : ""}>
-              ${esc(f.name)}
-              ${assignedElsewhere.has(f.id) ? " — already assigned" : ""}
-            </label>
-          `,
-                )
-                .join("")
-            : `<p class="muted">
-              No files uploaded. Use Manage Files
-              on the quotation panel.
-            </p>`
-        }
+          <button type="button" id="uploadQuotation">
+            + Upload Quotation
+          </button>
+        </div>
+
+        <div id="quotationFiles"></div>
+
+        <div class="document-header">
+          <h3>Specification Files</h3>
+
+          <button type="button" id="uploadSpecification">
+            + Upload Specification
+          </button>
+        </div>
+
+        <div id="specificationFiles"></div>
+
+        <button type="button" id="refreshDocuments">
+          Refresh Documents
+        </button>
+
+        <p class="muted">
+          Select the documents to associate with this supplier.
+        </p>
 
         <p id="quotationSaveError" role="alert"></p>
 
         <div class="editor-actions">
+
           <button type="button" id="cancelQuotation">
             Cancel
           </button>
@@ -144,14 +198,102 @@ async function openQuotationEditor(itemId, quoteId = null) {
           <button type="submit" class="primary-btn">
             Save Quotation
           </button>
+
         </div>
 
       </form>
     `;
 
     const form = dialog.querySelector("form");
+    const errorBox = dialog.querySelector("#quotationSaveError");
     const submit = form.querySelector('[type="submit"]');
     const cancel = dialog.querySelector("#cancelQuotation");
+
+    function setBusy(busy) {
+      form.querySelectorAll("button").forEach((button) => {
+        button.disabled = busy;
+      });
+    }
+
+    function renderDocuments(latest, quoteIds, specIds) {
+      dialog.querySelector("#quotationFiles").innerHTML = documentOptions(
+        quotationFilesOf(latest),
+        "assets",
+        new Set(quoteIds.map(String)),
+        assignedQuotes,
+      );
+
+      dialog.querySelector("#specificationFiles").innerHTML = documentOptions(
+        quotationFilesOf(latest, SUB_COLS.specificationFiles),
+        "specAssets",
+        new Set(specIds.map(String)),
+        assignedSpecs,
+      );
+    }
+
+    renderDocuments(
+      item,
+      quote.assetIds || [],
+      quote.specificationAssetIds || [],
+    );
+
+    async function refreshDocuments() {
+      const latest = await fetchQuotationItem(itemId);
+
+      if (textOf(latest, SUB_COLS.quotations) !== raw) {
+        throw new Error("Quotations have changed. Reopen the editor.");
+      }
+
+      const fields = new FormData(form);
+
+      renderDocuments(
+        latest,
+        fields.getAll("assets"),
+        fields.getAll("specAssets"),
+      );
+    }
+
+    async function uploadDocuments(columnId) {
+      setBusy(true);
+      errorBox.textContent = "";
+
+      try {
+        if (state.contextBoard !== BOARD_ID) {
+          throw new Error("Board context has changed.");
+        }
+
+        await monday.execute("triggerFilesUpload", {
+          boardId: SUBITEM_BOARD_ID,
+          itemId: Number(itemId),
+          columnId,
+        });
+
+        await refreshDocuments();
+      } catch (error) {
+        errorBox.textContent = error.message || String(error);
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    dialog.querySelector("#uploadQuotation").onclick = () =>
+      uploadDocuments(SUB_COLS.quotationFiles);
+
+    dialog.querySelector("#uploadSpecification").onclick = () =>
+      uploadDocuments(SUB_COLS.specificationFiles);
+
+    dialog.querySelector("#refreshDocuments").onclick = async () => {
+      setBusy(true);
+      errorBox.textContent = "";
+
+      try {
+        await refreshDocuments();
+      } catch (error) {
+        errorBox.textContent = error.message;
+      } finally {
+        setBusy(false);
+      }
+    };
 
     cancel.onclick = () => dialog.close();
 
@@ -164,8 +306,8 @@ async function openQuotationEditor(itemId, quoteId = null) {
 
       if (submit.disabled) return;
 
-      submit.disabled = true;
-      cancel.disabled = true;
+      setBusy(true);
+      errorBox.textContent = "";
 
       try {
         const fields = new FormData(form);
@@ -174,18 +316,48 @@ async function openQuotationEditor(itemId, quoteId = null) {
           (s) => String(s.id) === fields.get("supplier"),
         );
 
-        if (!supplier) throw new Error("Select a supplier.");
+        if (!supplier) {
+          throw new Error("Select a supplier.");
+        }
+
+        const supplierChanged =
+          !existing || String(existing.supplierId) !== String(supplier.id);
+
+        if (supplierChanged && usedSuppliers.has(String(supplier.id))) {
+          throw new Error("Supplier already exists.");
+        }
+
+        const latest = await fetchQuotationItem(itemId);
+
+        if (
+          existing &&
+          supplierChanged &&
+          isProtectedQuotation(latest, data, existing)
+        ) {
+          throw new Error("Cannot replace a selected supplier.");
+        }
+
+        const assetIds = fields.getAll("assets");
+        const specificationAssetIds = fields.getAll("specAssets");
+
+        const latestQuotes = quotationFilesOf(latest);
+
+        const latestSpecs = quotationFilesOf(
+          latest,
+          SUB_COLS.specificationFiles,
+        );
+
+        if (
+          assetIds.some((id) => !latestQuotes.some((f) => f.id === id)) ||
+          specificationAssetIds.some(
+            (id) => !latestSpecs.some((f) => f.id === id),
+          )
+        ) {
+          throw new Error("Documents have changed. Refresh documents.");
+        }
 
         const received = fields.get("received") || null;
         const rfq = fields.get("rfq") || null;
-        const assetIds = fields.getAll("assets");
-
-        const latest = await fetchQuotationItem(itemId);
-        const latestFiles = quotationFilesOf(latest);
-
-        if (assetIds.some((id) => !latestFiles.some((f) => f.id === id))) {
-          throw new Error("Quotation files have changed.");
-        }
 
         const next = {
           ...quote,
@@ -200,8 +372,20 @@ async function openQuotationEditor(itemId, quoteId = null) {
             fields.get("lead") === "" ? null : Number(fields.get("lead")),
           comments: fields.get("comments").trim(),
           assetIds,
-          status: received ? "Received" : rfq ? "Requested" : "Not Requested",
+          specificationAssetIds,
+          status:
+            existing?.status === "Selected"
+              ? "Selected"
+              : received
+                ? "Received"
+                : rfq
+                  ? "Requested"
+                  : "Not Requested",
         };
+
+        if (!specificationAssetIds.length) {
+          delete next.specificationAssetIds;
+        }
 
         const updated = {
           ...data,
@@ -215,10 +399,9 @@ async function openQuotationEditor(itemId, quoteId = null) {
         dialog.close();
         await loadBoard();
       } catch (error) {
-        dialog.querySelector("#quotationSaveError").textContent = error.message;
+        errorBox.textContent = error.message;
       } finally {
-        submit.disabled = false;
-        cancel.disabled = false;
+        setBusy(false);
       }
     });
   } catch (error) {
@@ -230,14 +413,15 @@ async function openQuotationEditor(itemId, quoteId = null) {
     dialog.querySelector("button").onclick = () => dialog.close();
   }
 }
-async function openQuotationEditor(itemId, quoteId = null) {
+
+async function removeQuotation(itemId, quoteId) {
   if (document.getElementById("quotationEditor")) return;
 
   const dialog = document.createElement("dialog");
 
   dialog.id = "quotationEditor";
   dialog.className = "quotation-editor";
-  dialog.innerHTML = "<p>Loading suppliers and documents...</p>";
+  dialog.innerHTML = "<p>Loading quotation...</p>";
 
   document.body.appendChild(dialog);
 
@@ -248,11 +432,7 @@ async function openQuotationEditor(itemId, quoteId = null) {
   dialog.showModal();
 
   try {
-    const [item, suppliers] = await Promise.all([
-      fetchQuotationItem(itemId),
-      fetchSupplierRegister(),
-    ]);
-
+    const item = await fetchQuotationItem(itemId);
     if (!dialog.open) return;
 
     const raw = textOf(item, SUB_COLS.quotations);
@@ -261,129 +441,43 @@ async function openQuotationEditor(itemId, quoteId = null) {
     if (parsed.error) throw new Error(parsed.error);
 
     const data = parsed.data;
+    const quote = data.quotations.find((q) => q.id === quoteId);
 
-    const existing = data.quotations.find((q) => q.id === quoteId);
-
-    if (quoteId && !existing) {
+    if (!quote) {
       throw new Error("Quotation no longer exists.");
     }
 
-    const quote = existing || {
-      supplierId: "",
-      rfqIssued: "",
-      quotationReceived: "",
-      quotedValue: null,
-      leadTimeDays: null,
-      status: "Not Requested",
-      comments: "",
-      assetIds: [],
-    };
-
-    const files = quotationFilesOf(item);
-
-    const assignedElsewhere = new Set(
-      data.quotations
-        .filter((q) => q.id !== quoteId)
-        .flatMap((q) => (q.assetIds || []).map(String)),
-    );
-
-    const selectedFiles = new Set((quote.assetIds || []).map(String));
+    if (isProtectedQuotation(item, data, quote)) {
+      throw new Error("Cannot remove the selected supplier.");
+    }
 
     dialog.innerHTML = `
-      <form id="quotationForm">
+      <form>
+        <h2>Remove Supplier</h2>
 
-        <h2>${existing ? "Edit Quotation" : "Add Supplier"}</h2>
+        <p>Remove ${esc(quote.supplierName)} from this comparison?</p>
 
-        <label>Supplier</label>
-        <select name="supplier" required>
-          <option value="">Select supplier</option>
-
-          ${suppliers
-            .map(
-              (s) => `
-            <option value="${esc(s.id)}"
-              ${String(s.id) === String(quote.supplierId) ? "selected" : ""}>
-              ${esc(s.name)}
-            </option>
-          `,
-            )
-            .join("")}
-        </select>
-
-        <div class="quotation-fields">
-          <label>
-            RFQ Issued
-            <input type="date" name="rfq"
-              value="${esc(quote.rfqIssued || "")}">
-          </label>
-
-          <label>
-            Quotation Received
-            <input type="date" name="received"
-              value="${esc(quote.quotationReceived || "")}">
-          </label>
-
-          <label>
-            Quoted Value (€)
-            <input type="number" name="value"
-              min="0" step="0.01"
-              value="${esc(quote.quotedValue ?? "")}">
-          </label>
-
-          <label>
-            Lead Time (Days)
-            <input type="number" name="lead"
-              min="0" step="1"
-              value="${esc(quote.leadTimeDays ?? "")}">
-          </label>
-        </div>
-
-        <label>Commercial Comments</label>
-        <textarea name="comments" rows="3"
-          maxlength="250">${esc(quote.comments || "")}</textarea>
-
-        <h3>Associate Quotation Files</h3>
-
-        ${
-          files.length
-            ? files
-                .map(
-                  (f) => `
-            <label class="file-option">
-              <input type="checkbox" name="assets"
-                value="${esc(f.id)}"
-                ${selectedFiles.has(f.id) ? "checked" : ""}
-                ${assignedElsewhere.has(f.id) ? "disabled" : ""}>
-              ${esc(f.name)}
-              ${assignedElsewhere.has(f.id) ? " — already assigned" : ""}
-            </label>
-          `,
-                )
-                .join("")
-            : `<p class="muted">
-              No files uploaded. Use Manage Files
-              on the quotation panel.
-            </p>`
-        }
+        <p class="muted">
+          Uploaded files and the Supplier Register entry
+          will be retained.
+        </p>
 
         <p id="quotationSaveError" role="alert"></p>
 
         <div class="editor-actions">
-          <button type="button" id="cancelQuotation">
+          <button type="button" id="cancelRemoval">
             Cancel
           </button>
-
-          <button type="submit" class="primary-btn">
-            Save Quotation
+          <button type="submit" class="danger-btn">
+            Remove Supplier
           </button>
         </div>
-
       </form>
     `;
 
     const form = dialog.querySelector("form");
     const submit = form.querySelector('[type="submit"]');
-    const cancel = dialog.querySelector("#cancelQuotation");
+    const cancel = dialog.querySelector("#cancelRemoval");
 
     cancel.onclick = () => dialog.close();
 
@@ -400,1902 +494,19 @@ async function openQuotationEditor(itemId, quoteId = null) {
       cancel.disabled = true;
 
       try {
-        const fields = new FormData(form);
-
-        const supplier = suppliers.find(
-          (s) => String(s.id) === fields.get("supplier"),
-        );
-
-        if (!supplier) throw new Error("Select a supplier.");
-
-        const received = fields.get("received") || null;
-        const rfq = fields.get("rfq") || null;
-        const assetIds = fields.getAll("assets");
-
         const latest = await fetchQuotationItem(itemId);
-        const latestFiles = quotationFilesOf(latest);
 
-        if (assetIds.some((id) => !latestFiles.some((f) => f.id === id))) {
-          throw new Error("Quotation files have changed.");
+        if (textOf(latest, SUB_COLS.quotations) !== raw) {
+          throw new Error("Quotations have changed. Reopen.");
         }
 
-        const next = {
-          ...quote,
-          id: existing?.id || crypto.randomUUID(),
-          supplierId: String(supplier.id),
-          supplierName: supplier.name,
-          rfqIssued: rfq,
-          quotationReceived: received,
-          quotedValue:
-            fields.get("value") === "" ? null : Number(fields.get("value")),
-          leadTimeDays:
-            fields.get("lead") === "" ? null : Number(fields.get("lead")),
-          comments: fields.get("comments").trim(),
-          assetIds,
-          status: received ? "Received" : rfq ? "Requested" : "Not Requested",
-        };
+        if (isProtectedQuotation(latest, data, quote)) {
+          throw new Error("Cannot remove the selected supplier.");
+        }
 
         const updated = {
           ...data,
-          quotations: existing
-            ? data.quotations.map((q) => (q.id === existing.id ? next : q))
-            : [...data.quotations, next],
-        };
-
-        await saveQuotationData(itemId, updated, raw);
-
-        dialog.close();
-        await loadBoard();
-      } catch (error) {
-        dialog.querySelector("#quotationSaveError").textContent = error.message;
-      } finally {
-        submit.disabled = false;
-        cancel.disabled = false;
-      }
-    });
-  } catch (error) {
-    dialog.innerHTML = `
-      <p>${esc(error.message)}</p>
-      <button type="button">Close</button>
-    `;
-
-    dialog.querySelector("button").onclick = () => dialog.close();
-  }
-}
-async function openQuotationEditor(itemId, quoteId = null) {
-  if (document.getElementById("quotationEditor")) return;
-
-  const dialog = document.createElement("dialog");
-
-  dialog.id = "quotationEditor";
-  dialog.className = "quotation-editor";
-  dialog.innerHTML = "<p>Loading suppliers and documents...</p>";
-
-  document.body.appendChild(dialog);
-
-  dialog.addEventListener("close", () => dialog.remove(), {
-    once: true,
-  });
-
-  dialog.showModal();
-
-  try {
-    const [item, suppliers] = await Promise.all([
-      fetchQuotationItem(itemId),
-      fetchSupplierRegister(),
-    ]);
-
-    if (!dialog.open) return;
-
-    const raw = textOf(item, SUB_COLS.quotations);
-    const parsed = parseQuotationData(raw);
-
-    if (parsed.error) throw new Error(parsed.error);
-
-    const data = parsed.data;
-
-    const existing = data.quotations.find((q) => q.id === quoteId);
-
-    if (quoteId && !existing) {
-      throw new Error("Quotation no longer exists.");
-    }
-
-    const quote = existing || {
-      supplierId: "",
-      rfqIssued: "",
-      quotationReceived: "",
-      quotedValue: null,
-      leadTimeDays: null,
-      status: "Not Requested",
-      comments: "",
-      assetIds: [],
-    };
-
-    const files = quotationFilesOf(item);
-
-    const assignedElsewhere = new Set(
-      data.quotations
-        .filter((q) => q.id !== quoteId)
-        .flatMap((q) => (q.assetIds || []).map(String)),
-    );
-
-    const selectedFiles = new Set((quote.assetIds || []).map(String));
-
-    dialog.innerHTML = `
-      <form id="quotationForm">
-
-        <h2>${existing ? "Edit Quotation" : "Add Supplier"}</h2>
-
-        <label>Supplier</label>
-        <select name="supplier" required>
-          <option value="">Select supplier</option>
-
-          ${suppliers
-            .map(
-              (s) => `
-            <option value="${esc(s.id)}"
-              ${String(s.id) === String(quote.supplierId) ? "selected" : ""}>
-              ${esc(s.name)}
-            </option>
-          `,
-            )
-            .join("")}
-        </select>
-
-        <div class="quotation-fields">
-          <label>
-            RFQ Issued
-            <input type="date" name="rfq"
-              value="${esc(quote.rfqIssued || "")}">
-          </label>
-
-          <label>
-            Quotation Received
-            <input type="date" name="received"
-              value="${esc(quote.quotationReceived || "")}">
-          </label>
-
-          <label>
-            Quoted Value (€)
-            <input type="number" name="value"
-              min="0" step="0.01"
-              value="${esc(quote.quotedValue ?? "")}">
-          </label>
-
-          <label>
-            Lead Time (Days)
-            <input type="number" name="lead"
-              min="0" step="1"
-              value="${esc(quote.leadTimeDays ?? "")}">
-          </label>
-        </div>
-
-        <label>Commercial Comments</label>
-        <textarea name="comments" rows="3"
-          maxlength="250">${esc(quote.comments || "")}</textarea>
-
-        <h3>Associate Quotation Files</h3>
-
-        ${
-          files.length
-            ? files
-                .map(
-                  (f) => `
-            <label class="file-option">
-              <input type="checkbox" name="assets"
-                value="${esc(f.id)}"
-                ${selectedFiles.has(f.id) ? "checked" : ""}
-                ${assignedElsewhere.has(f.id) ? "disabled" : ""}>
-              ${esc(f.name)}
-              ${assignedElsewhere.has(f.id) ? " — already assigned" : ""}
-            </label>
-          `,
-                )
-                .join("")
-            : `<p class="muted">
-              No files uploaded. Use Manage Files
-              on the quotation panel.
-            </p>`
-        }
-
-        <p id="quotationSaveError" role="alert"></p>
-
-        <div class="editor-actions">
-          <button type="button" id="cancelQuotation">
-            Cancel
-          </button>
-
-          <button type="submit" class="primary-btn">
-            Save Quotation
-          </button>
-        </div>
-
-      </form>
-    `;
-
-    const form = dialog.querySelector("form");
-    const submit = form.querySelector('[type="submit"]');
-    const cancel = dialog.querySelector("#cancelQuotation");
-
-    cancel.onclick = () => dialog.close();
-
-    dialog.addEventListener("cancel", (event) => {
-      if (submit.disabled) event.preventDefault();
-    });
-
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-
-      if (submit.disabled) return;
-
-      submit.disabled = true;
-      cancel.disabled = true;
-
-      try {
-        const fields = new FormData(form);
-
-        const supplier = suppliers.find(
-          (s) => String(s.id) === fields.get("supplier"),
-        );
-
-        if (!supplier) throw new Error("Select a supplier.");
-
-        const received = fields.get("received") || null;
-        const rfq = fields.get("rfq") || null;
-        const assetIds = fields.getAll("assets");
-
-        const latest = await fetchQuotationItem(itemId);
-        const latestFiles = quotationFilesOf(latest);
-
-        if (assetIds.some((id) => !latestFiles.some((f) => f.id === id))) {
-          throw new Error("Quotation files have changed.");
-        }
-
-        const next = {
-          ...quote,
-          id: existing?.id || crypto.randomUUID(),
-          supplierId: String(supplier.id),
-          supplierName: supplier.name,
-          rfqIssued: rfq,
-          quotationReceived: received,
-          quotedValue:
-            fields.get("value") === "" ? null : Number(fields.get("value")),
-          leadTimeDays:
-            fields.get("lead") === "" ? null : Number(fields.get("lead")),
-          comments: fields.get("comments").trim(),
-          assetIds,
-          status: received ? "Received" : rfq ? "Requested" : "Not Requested",
-        };
-
-        const updated = {
-          ...data,
-          quotations: existing
-            ? data.quotations.map((q) => (q.id === existing.id ? next : q))
-            : [...data.quotations, next],
-        };
-
-        await saveQuotationData(itemId, updated, raw);
-
-        dialog.close();
-        await loadBoard();
-      } catch (error) {
-        dialog.querySelector("#quotationSaveError").textContent = error.message;
-      } finally {
-        submit.disabled = false;
-        cancel.disabled = false;
-      }
-    });
-  } catch (error) {
-    dialog.innerHTML = `
-      <p>${esc(error.message)}</p>
-      <button type="button">Close</button>
-    `;
-
-    dialog.querySelector("button").onclick = () => dialog.close();
-  }
-}
-async function openQuotationEditor(itemId, quoteId = null) {
-  if (document.getElementById("quotationEditor")) return;
-
-  const dialog = document.createElement("dialog");
-
-  dialog.id = "quotationEditor";
-  dialog.className = "quotation-editor";
-  dialog.innerHTML = "<p>Loading suppliers and documents...</p>";
-
-  document.body.appendChild(dialog);
-
-  dialog.addEventListener("close", () => dialog.remove(), {
-    once: true,
-  });
-
-  dialog.showModal();
-
-  try {
-    const [item, suppliers] = await Promise.all([
-      fetchQuotationItem(itemId),
-      fetchSupplierRegister(),
-    ]);
-
-    if (!dialog.open) return;
-
-    const raw = textOf(item, SUB_COLS.quotations);
-    const parsed = parseQuotationData(raw);
-
-    if (parsed.error) throw new Error(parsed.error);
-
-    const data = parsed.data;
-
-    const existing = data.quotations.find((q) => q.id === quoteId);
-
-    if (quoteId && !existing) {
-      throw new Error("Quotation no longer exists.");
-    }
-
-    const quote = existing || {
-      supplierId: "",
-      rfqIssued: "",
-      quotationReceived: "",
-      quotedValue: null,
-      leadTimeDays: null,
-      status: "Not Requested",
-      comments: "",
-      assetIds: [],
-    };
-
-    const files = quotationFilesOf(item);
-
-    const assignedElsewhere = new Set(
-      data.quotations
-        .filter((q) => q.id !== quoteId)
-        .flatMap((q) => (q.assetIds || []).map(String)),
-    );
-
-    const selectedFiles = new Set((quote.assetIds || []).map(String));
-
-    dialog.innerHTML = `
-      <form id="quotationForm">
-
-        <h2>${existing ? "Edit Quotation" : "Add Supplier"}</h2>
-
-        <label>Supplier</label>
-        <select name="supplier" required>
-          <option value="">Select supplier</option>
-
-          ${suppliers
-            .map(
-              (s) => `
-            <option value="${esc(s.id)}"
-              ${String(s.id) === String(quote.supplierId) ? "selected" : ""}>
-              ${esc(s.name)}
-            </option>
-          `,
-            )
-            .join("")}
-        </select>
-
-        <div class="quotation-fields">
-          <label>
-            RFQ Issued
-            <input type="date" name="rfq"
-              value="${esc(quote.rfqIssued || "")}">
-          </label>
-
-          <label>
-            Quotation Received
-            <input type="date" name="received"
-              value="${esc(quote.quotationReceived || "")}">
-          </label>
-
-          <label>
-            Quoted Value (€)
-            <input type="number" name="value"
-              min="0" step="0.01"
-              value="${esc(quote.quotedValue ?? "")}">
-          </label>
-
-          <label>
-            Lead Time (Days)
-            <input type="number" name="lead"
-              min="0" step="1"
-              value="${esc(quote.leadTimeDays ?? "")}">
-          </label>
-        </div>
-
-        <label>Commercial Comments</label>
-        <textarea name="comments" rows="3"
-          maxlength="250">${esc(quote.comments || "")}</textarea>
-
-        <h3>Associate Quotation Files</h3>
-
-        ${
-          files.length
-            ? files
-                .map(
-                  (f) => `
-            <label class="file-option">
-              <input type="checkbox" name="assets"
-                value="${esc(f.id)}"
-                ${selectedFiles.has(f.id) ? "checked" : ""}
-                ${assignedElsewhere.has(f.id) ? "disabled" : ""}>
-              ${esc(f.name)}
-              ${assignedElsewhere.has(f.id) ? " — already assigned" : ""}
-            </label>
-          `,
-                )
-                .join("")
-            : `<p class="muted">
-              No files uploaded. Use Manage Files
-              on the quotation panel.
-            </p>`
-        }
-
-        <p id="quotationSaveError" role="alert"></p>
-
-        <div class="editor-actions">
-          <button type="button" id="cancelQuotation">
-            Cancel
-          </button>
-
-          <button type="submit" class="primary-btn">
-            Save Quotation
-          </button>
-        </div>
-
-      </form>
-    `;
-
-    const form = dialog.querySelector("form");
-    const submit = form.querySelector('[type="submit"]');
-    const cancel = dialog.querySelector("#cancelQuotation");
-
-    cancel.onclick = () => dialog.close();
-
-    dialog.addEventListener("cancel", (event) => {
-      if (submit.disabled) event.preventDefault();
-    });
-
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-
-      if (submit.disabled) return;
-
-      submit.disabled = true;
-      cancel.disabled = true;
-
-      try {
-        const fields = new FormData(form);
-
-        const supplier = suppliers.find(
-          (s) => String(s.id) === fields.get("supplier"),
-        );
-
-        if (!supplier) throw new Error("Select a supplier.");
-
-        const received = fields.get("received") || null;
-        const rfq = fields.get("rfq") || null;
-        const assetIds = fields.getAll("assets");
-
-        const latest = await fetchQuotationItem(itemId);
-        const latestFiles = quotationFilesOf(latest);
-
-        if (assetIds.some((id) => !latestFiles.some((f) => f.id === id))) {
-          throw new Error("Quotation files have changed.");
-        }
-
-        const next = {
-          ...quote,
-          id: existing?.id || crypto.randomUUID(),
-          supplierId: String(supplier.id),
-          supplierName: supplier.name,
-          rfqIssued: rfq,
-          quotationReceived: received,
-          quotedValue:
-            fields.get("value") === "" ? null : Number(fields.get("value")),
-          leadTimeDays:
-            fields.get("lead") === "" ? null : Number(fields.get("lead")),
-          comments: fields.get("comments").trim(),
-          assetIds,
-          status: received ? "Received" : rfq ? "Requested" : "Not Requested",
-        };
-
-        const updated = {
-          ...data,
-          quotations: existing
-            ? data.quotations.map((q) => (q.id === existing.id ? next : q))
-            : [...data.quotations, next],
-        };
-
-        await saveQuotationData(itemId, updated, raw);
-
-        dialog.close();
-        await loadBoard();
-      } catch (error) {
-        dialog.querySelector("#quotationSaveError").textContent = error.message;
-      } finally {
-        submit.disabled = false;
-        cancel.disabled = false;
-      }
-    });
-  } catch (error) {
-    dialog.innerHTML = `
-      <p>${esc(error.message)}</p>
-      <button type="button">Close</button>
-    `;
-
-    dialog.querySelector("button").onclick = () => dialog.close();
-  }
-}
-async function openQuotationEditor(itemId, quoteId = null) {
-  if (document.getElementById("quotationEditor")) return;
-
-  const dialog = document.createElement("dialog");
-
-  dialog.id = "quotationEditor";
-  dialog.className = "quotation-editor";
-  dialog.innerHTML = "<p>Loading suppliers and documents...</p>";
-
-  document.body.appendChild(dialog);
-
-  dialog.addEventListener("close", () => dialog.remove(), {
-    once: true,
-  });
-
-  dialog.showModal();
-
-  try {
-    const [item, suppliers] = await Promise.all([
-      fetchQuotationItem(itemId),
-      fetchSupplierRegister(),
-    ]);
-
-    if (!dialog.open) return;
-
-    const raw = textOf(item, SUB_COLS.quotations);
-    const parsed = parseQuotationData(raw);
-
-    if (parsed.error) throw new Error(parsed.error);
-
-    const data = parsed.data;
-
-    const existing = data.quotations.find((q) => q.id === quoteId);
-
-    if (quoteId && !existing) {
-      throw new Error("Quotation no longer exists.");
-    }
-
-    const quote = existing || {
-      supplierId: "",
-      rfqIssued: "",
-      quotationReceived: "",
-      quotedValue: null,
-      leadTimeDays: null,
-      status: "Not Requested",
-      comments: "",
-      assetIds: [],
-    };
-
-    const files = quotationFilesOf(item);
-
-    const assignedElsewhere = new Set(
-      data.quotations
-        .filter((q) => q.id !== quoteId)
-        .flatMap((q) => (q.assetIds || []).map(String)),
-    );
-
-    const selectedFiles = new Set((quote.assetIds || []).map(String));
-
-    dialog.innerHTML = `
-      <form id="quotationForm">
-
-        <h2>${existing ? "Edit Quotation" : "Add Supplier"}</h2>
-
-        <label>Supplier</label>
-        <select name="supplier" required>
-          <option value="">Select supplier</option>
-
-          ${suppliers
-            .map(
-              (s) => `
-            <option value="${esc(s.id)}"
-              ${String(s.id) === String(quote.supplierId) ? "selected" : ""}>
-              ${esc(s.name)}
-            </option>
-          `,
-            )
-            .join("")}
-        </select>
-
-        <div class="quotation-fields">
-          <label>
-            RFQ Issued
-            <input type="date" name="rfq"
-              value="${esc(quote.rfqIssued || "")}">
-          </label>
-
-          <label>
-            Quotation Received
-            <input type="date" name="received"
-              value="${esc(quote.quotationReceived || "")}">
-          </label>
-
-          <label>
-            Quoted Value (€)
-            <input type="number" name="value"
-              min="0" step="0.01"
-              value="${esc(quote.quotedValue ?? "")}">
-          </label>
-
-          <label>
-            Lead Time (Days)
-            <input type="number" name="lead"
-              min="0" step="1"
-              value="${esc(quote.leadTimeDays ?? "")}">
-          </label>
-        </div>
-
-        <label>Commercial Comments</label>
-        <textarea name="comments" rows="3"
-          maxlength="250">${esc(quote.comments || "")}</textarea>
-
-        <h3>Associate Quotation Files</h3>
-
-        ${
-          files.length
-            ? files
-                .map(
-                  (f) => `
-            <label class="file-option">
-              <input type="checkbox" name="assets"
-                value="${esc(f.id)}"
-                ${selectedFiles.has(f.id) ? "checked" : ""}
-                ${assignedElsewhere.has(f.id) ? "disabled" : ""}>
-              ${esc(f.name)}
-              ${assignedElsewhere.has(f.id) ? " — already assigned" : ""}
-            </label>
-          `,
-                )
-                .join("")
-            : `<p class="muted">
-              No files uploaded. Use Manage Files
-              on the quotation panel.
-            </p>`
-        }
-
-        <p id="quotationSaveError" role="alert"></p>
-
-        <div class="editor-actions">
-          <button type="button" id="cancelQuotation">
-            Cancel
-          </button>
-
-          <button type="submit" class="primary-btn">
-            Save Quotation
-          </button>
-        </div>
-
-      </form>
-    `;
-
-    const form = dialog.querySelector("form");
-    const submit = form.querySelector('[type="submit"]');
-    const cancel = dialog.querySelector("#cancelQuotation");
-
-    cancel.onclick = () => dialog.close();
-
-    dialog.addEventListener("cancel", (event) => {
-      if (submit.disabled) event.preventDefault();
-    });
-
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-
-      if (submit.disabled) return;
-
-      submit.disabled = true;
-      cancel.disabled = true;
-
-      try {
-        const fields = new FormData(form);
-
-        const supplier = suppliers.find(
-          (s) => String(s.id) === fields.get("supplier"),
-        );
-
-        if (!supplier) throw new Error("Select a supplier.");
-
-        const received = fields.get("received") || null;
-        const rfq = fields.get("rfq") || null;
-        const assetIds = fields.getAll("assets");
-
-        const latest = await fetchQuotationItem(itemId);
-        const latestFiles = quotationFilesOf(latest);
-
-        if (assetIds.some((id) => !latestFiles.some((f) => f.id === id))) {
-          throw new Error("Quotation files have changed.");
-        }
-
-        const next = {
-          ...quote,
-          id: existing?.id || crypto.randomUUID(),
-          supplierId: String(supplier.id),
-          supplierName: supplier.name,
-          rfqIssued: rfq,
-          quotationReceived: received,
-          quotedValue:
-            fields.get("value") === "" ? null : Number(fields.get("value")),
-          leadTimeDays:
-            fields.get("lead") === "" ? null : Number(fields.get("lead")),
-          comments: fields.get("comments").trim(),
-          assetIds,
-          status: received ? "Received" : rfq ? "Requested" : "Not Requested",
-        };
-
-        const updated = {
-          ...data,
-          quotations: existing
-            ? data.quotations.map((q) => (q.id === existing.id ? next : q))
-            : [...data.quotations, next],
-        };
-
-        await saveQuotationData(itemId, updated, raw);
-
-        dialog.close();
-        await loadBoard();
-      } catch (error) {
-        dialog.querySelector("#quotationSaveError").textContent = error.message;
-      } finally {
-        submit.disabled = false;
-        cancel.disabled = false;
-      }
-    });
-  } catch (error) {
-    dialog.innerHTML = `
-      <p>${esc(error.message)}</p>
-      <button type="button">Close</button>
-    `;
-
-    dialog.querySelector("button").onclick = () => dialog.close();
-  }
-}
-async function openQuotationEditor(itemId, quoteId = null) {
-  if (document.getElementById("quotationEditor")) return;
-
-  const dialog = document.createElement("dialog");
-
-  dialog.id = "quotationEditor";
-  dialog.className = "quotation-editor";
-  dialog.innerHTML = "<p>Loading suppliers and documents...</p>";
-
-  document.body.appendChild(dialog);
-
-  dialog.addEventListener("close", () => dialog.remove(), {
-    once: true,
-  });
-
-  dialog.showModal();
-
-  try {
-    const [item, suppliers] = await Promise.all([
-      fetchQuotationItem(itemId),
-      fetchSupplierRegister(),
-    ]);
-
-    if (!dialog.open) return;
-
-    const raw = textOf(item, SUB_COLS.quotations);
-    const parsed = parseQuotationData(raw);
-
-    if (parsed.error) throw new Error(parsed.error);
-
-    const data = parsed.data;
-
-    const existing = data.quotations.find((q) => q.id === quoteId);
-
-    if (quoteId && !existing) {
-      throw new Error("Quotation no longer exists.");
-    }
-
-    const quote = existing || {
-      supplierId: "",
-      rfqIssued: "",
-      quotationReceived: "",
-      quotedValue: null,
-      leadTimeDays: null,
-      status: "Not Requested",
-      comments: "",
-      assetIds: [],
-    };
-
-    const files = quotationFilesOf(item);
-
-    const assignedElsewhere = new Set(
-      data.quotations
-        .filter((q) => q.id !== quoteId)
-        .flatMap((q) => (q.assetIds || []).map(String)),
-    );
-
-    const selectedFiles = new Set((quote.assetIds || []).map(String));
-
-    dialog.innerHTML = `
-      <form id="quotationForm">
-
-        <h2>${existing ? "Edit Quotation" : "Add Supplier"}</h2>
-
-        <label>Supplier</label>
-        <select name="supplier" required>
-          <option value="">Select supplier</option>
-
-          ${suppliers
-            .map(
-              (s) => `
-            <option value="${esc(s.id)}"
-              ${String(s.id) === String(quote.supplierId) ? "selected" : ""}>
-              ${esc(s.name)}
-            </option>
-          `,
-            )
-            .join("")}
-        </select>
-
-        <div class="quotation-fields">
-          <label>
-            RFQ Issued
-            <input type="date" name="rfq"
-              value="${esc(quote.rfqIssued || "")}">
-          </label>
-
-          <label>
-            Quotation Received
-            <input type="date" name="received"
-              value="${esc(quote.quotationReceived || "")}">
-          </label>
-
-          <label>
-            Quoted Value (€)
-            <input type="number" name="value"
-              min="0" step="0.01"
-              value="${esc(quote.quotedValue ?? "")}">
-          </label>
-
-          <label>
-            Lead Time (Days)
-            <input type="number" name="lead"
-              min="0" step="1"
-              value="${esc(quote.leadTimeDays ?? "")}">
-          </label>
-        </div>
-
-        <label>Commercial Comments</label>
-        <textarea name="comments" rows="3"
-          maxlength="250">${esc(quote.comments || "")}</textarea>
-
-        <h3>Associate Quotation Files</h3>
-
-        ${
-          files.length
-            ? files
-                .map(
-                  (f) => `
-            <label class="file-option">
-              <input type="checkbox" name="assets"
-                value="${esc(f.id)}"
-                ${selectedFiles.has(f.id) ? "checked" : ""}
-                ${assignedElsewhere.has(f.id) ? "disabled" : ""}>
-              ${esc(f.name)}
-              ${assignedElsewhere.has(f.id) ? " — already assigned" : ""}
-            </label>
-          `,
-                )
-                .join("")
-            : `<p class="muted">
-              No files uploaded. Use Manage Files
-              on the quotation panel.
-            </p>`
-        }
-
-        <p id="quotationSaveError" role="alert"></p>
-
-        <div class="editor-actions">
-          <button type="button" id="cancelQuotation">
-            Cancel
-          </button>
-
-          <button type="submit" class="primary-btn">
-            Save Quotation
-          </button>
-        </div>
-
-      </form>
-    `;
-
-    const form = dialog.querySelector("form");
-    const submit = form.querySelector('[type="submit"]');
-    const cancel = dialog.querySelector("#cancelQuotation");
-
-    cancel.onclick = () => dialog.close();
-
-    dialog.addEventListener("cancel", (event) => {
-      if (submit.disabled) event.preventDefault();
-    });
-
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-
-      if (submit.disabled) return;
-
-      submit.disabled = true;
-      cancel.disabled = true;
-
-      try {
-        const fields = new FormData(form);
-
-        const supplier = suppliers.find(
-          (s) => String(s.id) === fields.get("supplier"),
-        );
-
-        if (!supplier) throw new Error("Select a supplier.");
-
-        const received = fields.get("received") || null;
-        const rfq = fields.get("rfq") || null;
-        const assetIds = fields.getAll("assets");
-
-        const latest = await fetchQuotationItem(itemId);
-        const latestFiles = quotationFilesOf(latest);
-
-        if (assetIds.some((id) => !latestFiles.some((f) => f.id === id))) {
-          throw new Error("Quotation files have changed.");
-        }
-
-        const next = {
-          ...quote,
-          id: existing?.id || crypto.randomUUID(),
-          supplierId: String(supplier.id),
-          supplierName: supplier.name,
-          rfqIssued: rfq,
-          quotationReceived: received,
-          quotedValue:
-            fields.get("value") === "" ? null : Number(fields.get("value")),
-          leadTimeDays:
-            fields.get("lead") === "" ? null : Number(fields.get("lead")),
-          comments: fields.get("comments").trim(),
-          assetIds,
-          status: received ? "Received" : rfq ? "Requested" : "Not Requested",
-        };
-
-        const updated = {
-          ...data,
-          quotations: existing
-            ? data.quotations.map((q) => (q.id === existing.id ? next : q))
-            : [...data.quotations, next],
-        };
-
-        await saveQuotationData(itemId, updated, raw);
-
-        dialog.close();
-        await loadBoard();
-      } catch (error) {
-        dialog.querySelector("#quotationSaveError").textContent = error.message;
-      } finally {
-        submit.disabled = false;
-        cancel.disabled = false;
-      }
-    });
-  } catch (error) {
-    dialog.innerHTML = `
-      <p>${esc(error.message)}</p>
-      <button type="button">Close</button>
-    `;
-
-    dialog.querySelector("button").onclick = () => dialog.close();
-  }
-}
-async function openQuotationEditor(itemId, quoteId = null) {
-  if (document.getElementById("quotationEditor")) return;
-
-  const dialog = document.createElement("dialog");
-
-  dialog.id = "quotationEditor";
-  dialog.className = "quotation-editor";
-  dialog.innerHTML = "<p>Loading suppliers and documents...</p>";
-
-  document.body.appendChild(dialog);
-
-  dialog.addEventListener("close", () => dialog.remove(), {
-    once: true,
-  });
-
-  dialog.showModal();
-
-  try {
-    const [item, suppliers] = await Promise.all([
-      fetchQuotationItem(itemId),
-      fetchSupplierRegister(),
-    ]);
-
-    if (!dialog.open) return;
-
-    const raw = textOf(item, SUB_COLS.quotations);
-    const parsed = parseQuotationData(raw);
-
-    if (parsed.error) throw new Error(parsed.error);
-
-    const data = parsed.data;
-
-    const existing = data.quotations.find((q) => q.id === quoteId);
-
-    if (quoteId && !existing) {
-      throw new Error("Quotation no longer exists.");
-    }
-
-    const quote = existing || {
-      supplierId: "",
-      rfqIssued: "",
-      quotationReceived: "",
-      quotedValue: null,
-      leadTimeDays: null,
-      status: "Not Requested",
-      comments: "",
-      assetIds: [],
-    };
-
-    const files = quotationFilesOf(item);
-
-    const assignedElsewhere = new Set(
-      data.quotations
-        .filter((q) => q.id !== quoteId)
-        .flatMap((q) => (q.assetIds || []).map(String)),
-    );
-
-    const selectedFiles = new Set((quote.assetIds || []).map(String));
-
-    dialog.innerHTML = `
-      <form id="quotationForm">
-
-        <h2>${existing ? "Edit Quotation" : "Add Supplier"}</h2>
-
-        <label>Supplier</label>
-        <select name="supplier" required>
-          <option value="">Select supplier</option>
-
-          ${suppliers
-            .map(
-              (s) => `
-            <option value="${esc(s.id)}"
-              ${String(s.id) === String(quote.supplierId) ? "selected" : ""}>
-              ${esc(s.name)}
-            </option>
-          `,
-            )
-            .join("")}
-        </select>
-
-        <div class="quotation-fields">
-          <label>
-            RFQ Issued
-            <input type="date" name="rfq"
-              value="${esc(quote.rfqIssued || "")}">
-          </label>
-
-          <label>
-            Quotation Received
-            <input type="date" name="received"
-              value="${esc(quote.quotationReceived || "")}">
-          </label>
-
-          <label>
-            Quoted Value (€)
-            <input type="number" name="value"
-              min="0" step="0.01"
-              value="${esc(quote.quotedValue ?? "")}">
-          </label>
-
-          <label>
-            Lead Time (Days)
-            <input type="number" name="lead"
-              min="0" step="1"
-              value="${esc(quote.leadTimeDays ?? "")}">
-          </label>
-        </div>
-
-        <label>Commercial Comments</label>
-        <textarea name="comments" rows="3"
-          maxlength="250">${esc(quote.comments || "")}</textarea>
-
-        <h3>Associate Quotation Files</h3>
-
-        ${
-          files.length
-            ? files
-                .map(
-                  (f) => `
-            <label class="file-option">
-              <input type="checkbox" name="assets"
-                value="${esc(f.id)}"
-                ${selectedFiles.has(f.id) ? "checked" : ""}
-                ${assignedElsewhere.has(f.id) ? "disabled" : ""}>
-              ${esc(f.name)}
-              ${assignedElsewhere.has(f.id) ? " — already assigned" : ""}
-            </label>
-          `,
-                )
-                .join("")
-            : `<p class="muted">
-              No files uploaded. Use Manage Files
-              on the quotation panel.
-            </p>`
-        }
-
-        <p id="quotationSaveError" role="alert"></p>
-
-        <div class="editor-actions">
-          <button type="button" id="cancelQuotation">
-            Cancel
-          </button>
-
-          <button type="submit" class="primary-btn">
-            Save Quotation
-          </button>
-        </div>
-
-      </form>
-    `;
-
-    const form = dialog.querySelector("form");
-    const submit = form.querySelector('[type="submit"]');
-    const cancel = dialog.querySelector("#cancelQuotation");
-
-    cancel.onclick = () => dialog.close();
-
-    dialog.addEventListener("cancel", (event) => {
-      if (submit.disabled) event.preventDefault();
-    });
-
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-
-      if (submit.disabled) return;
-
-      submit.disabled = true;
-      cancel.disabled = true;
-
-      try {
-        const fields = new FormData(form);
-
-        const supplier = suppliers.find(
-          (s) => String(s.id) === fields.get("supplier"),
-        );
-
-        if (!supplier) throw new Error("Select a supplier.");
-
-        const received = fields.get("received") || null;
-        const rfq = fields.get("rfq") || null;
-        const assetIds = fields.getAll("assets");
-
-        const latest = await fetchQuotationItem(itemId);
-        const latestFiles = quotationFilesOf(latest);
-
-        if (assetIds.some((id) => !latestFiles.some((f) => f.id === id))) {
-          throw new Error("Quotation files have changed.");
-        }
-
-        const next = {
-          ...quote,
-          id: existing?.id || crypto.randomUUID(),
-          supplierId: String(supplier.id),
-          supplierName: supplier.name,
-          rfqIssued: rfq,
-          quotationReceived: received,
-          quotedValue:
-            fields.get("value") === "" ? null : Number(fields.get("value")),
-          leadTimeDays:
-            fields.get("lead") === "" ? null : Number(fields.get("lead")),
-          comments: fields.get("comments").trim(),
-          assetIds,
-          status: received ? "Received" : rfq ? "Requested" : "Not Requested",
-        };
-
-        const updated = {
-          ...data,
-          quotations: existing
-            ? data.quotations.map((q) => (q.id === existing.id ? next : q))
-            : [...data.quotations, next],
-        };
-
-        await saveQuotationData(itemId, updated, raw);
-
-        dialog.close();
-        await loadBoard();
-      } catch (error) {
-        dialog.querySelector("#quotationSaveError").textContent = error.message;
-      } finally {
-        submit.disabled = false;
-        cancel.disabled = false;
-      }
-    });
-  } catch (error) {
-    dialog.innerHTML = `
-      <p>${esc(error.message)}</p>
-      <button type="button">Close</button>
-    `;
-
-    dialog.querySelector("button").onclick = () => dialog.close();
-  }
-}
-async function openQuotationEditor(itemId, quoteId = null) {
-  if (document.getElementById("quotationEditor")) return;
-
-  const dialog = document.createElement("dialog");
-
-  dialog.id = "quotationEditor";
-  dialog.className = "quotation-editor";
-  dialog.innerHTML = "<p>Loading suppliers and documents...</p>";
-
-  document.body.appendChild(dialog);
-
-  dialog.addEventListener("close", () => dialog.remove(), {
-    once: true,
-  });
-
-  dialog.showModal();
-
-  try {
-    const [item, suppliers] = await Promise.all([
-      fetchQuotationItem(itemId),
-      fetchSupplierRegister(),
-    ]);
-
-    if (!dialog.open) return;
-
-    const raw = textOf(item, SUB_COLS.quotations);
-    const parsed = parseQuotationData(raw);
-
-    if (parsed.error) throw new Error(parsed.error);
-
-    const data = parsed.data;
-
-    const existing = data.quotations.find((q) => q.id === quoteId);
-
-    if (quoteId && !existing) {
-      throw new Error("Quotation no longer exists.");
-    }
-
-    const quote = existing || {
-      supplierId: "",
-      rfqIssued: "",
-      quotationReceived: "",
-      quotedValue: null,
-      leadTimeDays: null,
-      status: "Not Requested",
-      comments: "",
-      assetIds: [],
-    };
-
-    const files = quotationFilesOf(item);
-
-    const assignedElsewhere = new Set(
-      data.quotations
-        .filter((q) => q.id !== quoteId)
-        .flatMap((q) => (q.assetIds || []).map(String)),
-    );
-
-    const selectedFiles = new Set((quote.assetIds || []).map(String));
-
-    dialog.innerHTML = `
-      <form id="quotationForm">
-
-        <h2>${existing ? "Edit Quotation" : "Add Supplier"}</h2>
-
-        <label>Supplier</label>
-        <select name="supplier" required>
-          <option value="">Select supplier</option>
-
-          ${suppliers
-            .map(
-              (s) => `
-            <option value="${esc(s.id)}"
-              ${String(s.id) === String(quote.supplierId) ? "selected" : ""}>
-              ${esc(s.name)}
-            </option>
-          `,
-            )
-            .join("")}
-        </select>
-
-        <div class="quotation-fields">
-          <label>
-            RFQ Issued
-            <input type="date" name="rfq"
-              value="${esc(quote.rfqIssued || "")}">
-          </label>
-
-          <label>
-            Quotation Received
-            <input type="date" name="received"
-              value="${esc(quote.quotationReceived || "")}">
-          </label>
-
-          <label>
-            Quoted Value (€)
-            <input type="number" name="value"
-              min="0" step="0.01"
-              value="${esc(quote.quotedValue ?? "")}">
-          </label>
-
-          <label>
-            Lead Time (Days)
-            <input type="number" name="lead"
-              min="0" step="1"
-              value="${esc(quote.leadTimeDays ?? "")}">
-          </label>
-        </div>
-
-        <label>Commercial Comments</label>
-        <textarea name="comments" rows="3"
-          maxlength="250">${esc(quote.comments || "")}</textarea>
-
-        <h3>Associate Quotation Files</h3>
-
-        ${
-          files.length
-            ? files
-                .map(
-                  (f) => `
-            <label class="file-option">
-              <input type="checkbox" name="assets"
-                value="${esc(f.id)}"
-                ${selectedFiles.has(f.id) ? "checked" : ""}
-                ${assignedElsewhere.has(f.id) ? "disabled" : ""}>
-              ${esc(f.name)}
-              ${assignedElsewhere.has(f.id) ? " — already assigned" : ""}
-            </label>
-          `,
-                )
-                .join("")
-            : `<p class="muted">
-              No files uploaded. Use Manage Files
-              on the quotation panel.
-            </p>`
-        }
-
-        <p id="quotationSaveError" role="alert"></p>
-
-        <div class="editor-actions">
-          <button type="button" id="cancelQuotation">
-            Cancel
-          </button>
-
-          <button type="submit" class="primary-btn">
-            Save Quotation
-          </button>
-        </div>
-
-      </form>
-    `;
-
-    const form = dialog.querySelector("form");
-    const submit = form.querySelector('[type="submit"]');
-    const cancel = dialog.querySelector("#cancelQuotation");
-
-    cancel.onclick = () => dialog.close();
-
-    dialog.addEventListener("cancel", (event) => {
-      if (submit.disabled) event.preventDefault();
-    });
-
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-
-      if (submit.disabled) return;
-
-      submit.disabled = true;
-      cancel.disabled = true;
-
-      try {
-        const fields = new FormData(form);
-
-        const supplier = suppliers.find(
-          (s) => String(s.id) === fields.get("supplier"),
-        );
-
-        if (!supplier) throw new Error("Select a supplier.");
-
-        const received = fields.get("received") || null;
-        const rfq = fields.get("rfq") || null;
-        const assetIds = fields.getAll("assets");
-
-        const latest = await fetchQuotationItem(itemId);
-        const latestFiles = quotationFilesOf(latest);
-
-        if (assetIds.some((id) => !latestFiles.some((f) => f.id === id))) {
-          throw new Error("Quotation files have changed.");
-        }
-
-        const next = {
-          ...quote,
-          id: existing?.id || crypto.randomUUID(),
-          supplierId: String(supplier.id),
-          supplierName: supplier.name,
-          rfqIssued: rfq,
-          quotationReceived: received,
-          quotedValue:
-            fields.get("value") === "" ? null : Number(fields.get("value")),
-          leadTimeDays:
-            fields.get("lead") === "" ? null : Number(fields.get("lead")),
-          comments: fields.get("comments").trim(),
-          assetIds,
-          status: received ? "Received" : rfq ? "Requested" : "Not Requested",
-        };
-
-        const updated = {
-          ...data,
-          quotations: existing
-            ? data.quotations.map((q) => (q.id === existing.id ? next : q))
-            : [...data.quotations, next],
-        };
-
-        await saveQuotationData(itemId, updated, raw);
-
-        dialog.close();
-        await loadBoard();
-      } catch (error) {
-        dialog.querySelector("#quotationSaveError").textContent = error.message;
-      } finally {
-        submit.disabled = false;
-        cancel.disabled = false;
-      }
-    });
-  } catch (error) {
-    dialog.innerHTML = `
-      <p>${esc(error.message)}</p>
-      <button type="button">Close</button>
-    `;
-
-    dialog.querySelector("button").onclick = () => dialog.close();
-  }
-}
-async function openQuotationEditor(itemId, quoteId = null) {
-  if (document.getElementById("quotationEditor")) return;
-
-  const dialog = document.createElement("dialog");
-
-  dialog.id = "quotationEditor";
-  dialog.className = "quotation-editor";
-  dialog.innerHTML = "<p>Loading suppliers and documents...</p>";
-
-  document.body.appendChild(dialog);
-
-  dialog.addEventListener("close", () => dialog.remove(), {
-    once: true,
-  });
-
-  dialog.showModal();
-
-  try {
-    const [item, suppliers] = await Promise.all([
-      fetchQuotationItem(itemId),
-      fetchSupplierRegister(),
-    ]);
-
-    if (!dialog.open) return;
-
-    const raw = textOf(item, SUB_COLS.quotations);
-    const parsed = parseQuotationData(raw);
-
-    if (parsed.error) throw new Error(parsed.error);
-
-    const data = parsed.data;
-
-    const existing = data.quotations.find((q) => q.id === quoteId);
-
-    if (quoteId && !existing) {
-      throw new Error("Quotation no longer exists.");
-    }
-
-    const quote = existing || {
-      supplierId: "",
-      rfqIssued: "",
-      quotationReceived: "",
-      quotedValue: null,
-      leadTimeDays: null,
-      status: "Not Requested",
-      comments: "",
-      assetIds: [],
-    };
-
-    const files = quotationFilesOf(item);
-
-    const assignedElsewhere = new Set(
-      data.quotations
-        .filter((q) => q.id !== quoteId)
-        .flatMap((q) => (q.assetIds || []).map(String)),
-    );
-
-    const selectedFiles = new Set((quote.assetIds || []).map(String));
-
-    dialog.innerHTML = `
-      <form id="quotationForm">
-
-        <h2>${existing ? "Edit Quotation" : "Add Supplier"}</h2>
-
-        <label>Supplier</label>
-        <select name="supplier" required>
-          <option value="">Select supplier</option>
-
-          ${suppliers
-            .map(
-              (s) => `
-            <option value="${esc(s.id)}"
-              ${String(s.id) === String(quote.supplierId) ? "selected" : ""}>
-              ${esc(s.name)}
-            </option>
-          `,
-            )
-            .join("")}
-        </select>
-
-        <div class="quotation-fields">
-          <label>
-            RFQ Issued
-            <input type="date" name="rfq"
-              value="${esc(quote.rfqIssued || "")}">
-          </label>
-
-          <label>
-            Quotation Received
-            <input type="date" name="received"
-              value="${esc(quote.quotationReceived || "")}">
-          </label>
-
-          <label>
-            Quoted Value (€)
-            <input type="number" name="value"
-              min="0" step="0.01"
-              value="${esc(quote.quotedValue ?? "")}">
-          </label>
-
-          <label>
-            Lead Time (Days)
-            <input type="number" name="lead"
-              min="0" step="1"
-              value="${esc(quote.leadTimeDays ?? "")}">
-          </label>
-        </div>
-
-        <label>Commercial Comments</label>
-        <textarea name="comments" rows="3"
-          maxlength="250">${esc(quote.comments || "")}</textarea>
-
-        <h3>Associate Quotation Files</h3>
-
-        ${
-          files.length
-            ? files
-                .map(
-                  (f) => `
-            <label class="file-option">
-              <input type="checkbox" name="assets"
-                value="${esc(f.id)}"
-                ${selectedFiles.has(f.id) ? "checked" : ""}
-                ${assignedElsewhere.has(f.id) ? "disabled" : ""}>
-              ${esc(f.name)}
-              ${assignedElsewhere.has(f.id) ? " — already assigned" : ""}
-            </label>
-          `,
-                )
-                .join("")
-            : `<p class="muted">
-              No files uploaded. Use Manage Files
-              on the quotation panel.
-            </p>`
-        }
-
-        <p id="quotationSaveError" role="alert"></p>
-
-        <div class="editor-actions">
-          <button type="button" id="cancelQuotation">
-            Cancel
-          </button>
-
-          <button type="submit" class="primary-btn">
-            Save Quotation
-          </button>
-        </div>
-
-      </form>
-    `;
-
-    const form = dialog.querySelector("form");
-    const submit = form.querySelector('[type="submit"]');
-    const cancel = dialog.querySelector("#cancelQuotation");
-
-    cancel.onclick = () => dialog.close();
-
-    dialog.addEventListener("cancel", (event) => {
-      if (submit.disabled) event.preventDefault();
-    });
-
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-
-      if (submit.disabled) return;
-
-      submit.disabled = true;
-      cancel.disabled = true;
-
-      try {
-        const fields = new FormData(form);
-
-        const supplier = suppliers.find(
-          (s) => String(s.id) === fields.get("supplier"),
-        );
-
-        if (!supplier) throw new Error("Select a supplier.");
-
-        const received = fields.get("received") || null;
-        const rfq = fields.get("rfq") || null;
-        const assetIds = fields.getAll("assets");
-
-        const latest = await fetchQuotationItem(itemId);
-        const latestFiles = quotationFilesOf(latest);
-
-        if (assetIds.some((id) => !latestFiles.some((f) => f.id === id))) {
-          throw new Error("Quotation files have changed.");
-        }
-
-        const next = {
-          ...quote,
-          id: existing?.id || crypto.randomUUID(),
-          supplierId: String(supplier.id),
-          supplierName: supplier.name,
-          rfqIssued: rfq,
-          quotationReceived: received,
-          quotedValue:
-            fields.get("value") === "" ? null : Number(fields.get("value")),
-          leadTimeDays:
-            fields.get("lead") === "" ? null : Number(fields.get("lead")),
-          comments: fields.get("comments").trim(),
-          assetIds,
-          status: received ? "Received" : rfq ? "Requested" : "Not Requested",
-        };
-
-        const updated = {
-          ...data,
-          quotations: existing
-            ? data.quotations.map((q) => (q.id === existing.id ? next : q))
-            : [...data.quotations, next],
-        };
-
-        await saveQuotationData(itemId, updated, raw);
-
-        dialog.close();
-        await loadBoard();
-      } catch (error) {
-        dialog.querySelector("#quotationSaveError").textContent = error.message;
-      } finally {
-        submit.disabled = false;
-        cancel.disabled = false;
-      }
-    });
-  } catch (error) {
-    dialog.innerHTML = `
-      <p>${esc(error.message)}</p>
-      <button type="button">Close</button>
-    `;
-
-    dialog.querySelector("button").onclick = () => dialog.close();
-  }
-}
-async function openQuotationEditor(itemId, quoteId = null) {
-  if (document.getElementById("quotationEditor")) return;
-
-  const dialog = document.createElement("dialog");
-
-  dialog.id = "quotationEditor";
-  dialog.className = "quotation-editor";
-  dialog.innerHTML = "<p>Loading suppliers and documents...</p>";
-
-  document.body.appendChild(dialog);
-
-  dialog.addEventListener("close", () => dialog.remove(), {
-    once: true,
-  });
-
-  dialog.showModal();
-
-  try {
-    const [item, suppliers] = await Promise.all([
-      fetchQuotationItem(itemId),
-      fetchSupplierRegister(),
-    ]);
-
-    if (!dialog.open) return;
-
-    const raw = textOf(item, SUB_COLS.quotations);
-    const parsed = parseQuotationData(raw);
-
-    if (parsed.error) throw new Error(parsed.error);
-
-    const data = parsed.data;
-
-    const existing = data.quotations.find((q) => q.id === quoteId);
-
-    if (quoteId && !existing) {
-      throw new Error("Quotation no longer exists.");
-    }
-
-    const quote = existing || {
-      supplierId: "",
-      rfqIssued: "",
-      quotationReceived: "",
-      quotedValue: null,
-      leadTimeDays: null,
-      status: "Not Requested",
-      comments: "",
-      assetIds: [],
-    };
-
-    const files = quotationFilesOf(item);
-
-    const assignedElsewhere = new Set(
-      data.quotations
-        .filter((q) => q.id !== quoteId)
-        .flatMap((q) => (q.assetIds || []).map(String)),
-    );
-
-    const selectedFiles = new Set((quote.assetIds || []).map(String));
-
-    dialog.innerHTML = `
-      <form id="quotationForm">
-
-        <h2>${existing ? "Edit Quotation" : "Add Supplier"}</h2>
-
-        <label>Supplier</label>
-        <select name="supplier" required>
-          <option value="">Select supplier</option>
-
-          ${suppliers
-            .map(
-              (s) => `
-            <option value="${esc(s.id)}"
-              ${String(s.id) === String(quote.supplierId) ? "selected" : ""}>
-              ${esc(s.name)}
-            </option>
-          `,
-            )
-            .join("")}
-        </select>
-
-        <div class="quotation-fields">
-          <label>
-            RFQ Issued
-            <input type="date" name="rfq"
-              value="${esc(quote.rfqIssued || "")}">
-          </label>
-
-          <label>
-            Quotation Received
-            <input type="date" name="received"
-              value="${esc(quote.quotationReceived || "")}">
-          </label>
-
-          <label>
-            Quoted Value (€)
-            <input type="number" name="value"
-              min="0" step="0.01"
-              value="${esc(quote.quotedValue ?? "")}">
-          </label>
-
-          <label>
-            Lead Time (Days)
-            <input type="number" name="lead"
-              min="0" step="1"
-              value="${esc(quote.leadTimeDays ?? "")}">
-          </label>
-        </div>
-
-        <label>Commercial Comments</label>
-        <textarea name="comments" rows="3"
-          maxlength="250">${esc(quote.comments || "")}</textarea>
-
-        <h3>Associate Quotation Files</h3>
-
-        ${
-          files.length
-            ? files
-                .map(
-                  (f) => `
-            <label class="file-option">
-              <input type="checkbox" name="assets"
-                value="${esc(f.id)}"
-                ${selectedFiles.has(f.id) ? "checked" : ""}
-                ${assignedElsewhere.has(f.id) ? "disabled" : ""}>
-              ${esc(f.name)}
-              ${assignedElsewhere.has(f.id) ? " — already assigned" : ""}
-            </label>
-          `,
-                )
-                .join("")
-            : `<p class="muted">
-              No files uploaded. Use Manage Files
-              on the quotation panel.
-            </p>`
-        }
-
-        <p id="quotationSaveError" role="alert"></p>
-
-        <div class="editor-actions">
-          <button type="button" id="cancelQuotation">
-            Cancel
-          </button>
-
-          <button type="submit" class="primary-btn">
-            Save Quotation
-          </button>
-        </div>
-
-      </form>
-    `;
-
-    const form = dialog.querySelector("form");
-    const submit = form.querySelector('[type="submit"]');
-    const cancel = dialog.querySelector("#cancelQuotation");
-
-    cancel.onclick = () => dialog.close();
-
-    dialog.addEventListener("cancel", (event) => {
-      if (submit.disabled) event.preventDefault();
-    });
-
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-
-      if (submit.disabled) return;
-
-      submit.disabled = true;
-      cancel.disabled = true;
-
-      try {
-        const fields = new FormData(form);
-
-        const supplier = suppliers.find(
-          (s) => String(s.id) === fields.get("supplier"),
-        );
-
-        if (!supplier) throw new Error("Select a supplier.");
-
-        const received = fields.get("received") || null;
-        const rfq = fields.get("rfq") || null;
-        const assetIds = fields.getAll("assets");
-
-        const latest = await fetchQuotationItem(itemId);
-        const latestFiles = quotationFilesOf(latest);
-
-        if (assetIds.some((id) => !latestFiles.some((f) => f.id === id))) {
-          throw new Error("Quotation files have changed.");
-        }
-
-        const next = {
-          ...quote,
-          id: existing?.id || crypto.randomUUID(),
-          supplierId: String(supplier.id),
-          supplierName: supplier.name,
-          rfqIssued: rfq,
-          quotationReceived: received,
-          quotedValue:
-            fields.get("value") === "" ? null : Number(fields.get("value")),
-          leadTimeDays:
-            fields.get("lead") === "" ? null : Number(fields.get("lead")),
-          comments: fields.get("comments").trim(),
-          assetIds,
-          status: received ? "Received" : rfq ? "Requested" : "Not Requested",
-        };
-
-        const updated = {
-          ...data,
-          quotations: existing
-            ? data.quotations.map((q) => (q.id === existing.id ? next : q))
-            : [...data.quotations, next],
+          quotations: data.quotations.filter((q) => q.id !== quoteId),
         };
 
         await saveQuotationData(itemId, updated, raw);

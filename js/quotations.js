@@ -30,8 +30,8 @@ function parseQuotationData(raw) {
   }
 }
 
-function quotationFilesOf(item) {
-  return (colOf(item, SUB_COLS.quotationFiles).files || [])
+function quotationFilesOf(item, columnId = SUB_COLS.quotationFiles) {
+  return (colOf(item, columnId).files || [])
     .filter((f) => f.__typename === "FileAssetValue")
     .map((f) => ({
       id: String(f.asset_id),
@@ -100,10 +100,14 @@ async function fetchQuotationItem(itemId) {
         parent_item { id board { id } }
         column_values(ids: [
           "${SUB_COLS.quotations}",
-          "${SUB_COLS.quotationFiles}"
+          "${SUB_COLS.quotationFiles}",
+          "${SUB_COLS.specificationFiles}",
+          "${SUB_COLS.supplier}"
         ]) {
           id
-          text
+          ... on BoardRelationValue {
+            linked_items { id name }
+          }
           ... on FileValue {
             files {
               __typename
