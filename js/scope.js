@@ -1,3 +1,5 @@
+const savingBudgets = new Set();
+
 async function readScopeBudget(scopeId) {
   const data = await queryMonday(`
     query {
@@ -27,9 +29,9 @@ async function readScopeBudget(scopeId) {
   return numOf(item, SCOPE_COLS.budget);
 }
 
-async function updateScopeBudget(scopeId, budget, original) {
+async function saveScopeBudget(scopeId, budget, original) {
   if (state.contextBoard !== BOARD_ID) {
-    throw new Error("Board context has changed.");
+    throw new Error("Invalid board context.");
   }
 
   if (!Number.isFinite(budget) || budget < 0) {
@@ -39,10 +41,10 @@ async function updateScopeBudget(scopeId, budget, original) {
   const latest = await readScopeBudget(scopeId);
 
   if (latest !== original) {
-    throw new Error("The budget has changed. Refresh and reopen the editor.");
+    throw new Error("Budget has changed. Refresh the board.");
   }
 
-  if (budget === latest) return;
+  if (latest === budget) return;
 
   if (state.contextBoard !== BOARD_ID) {
     throw new Error("Board context has changed.");
@@ -71,120 +73,114 @@ async function updateScopeBudget(scopeId, budget, original) {
   const saved = await readScopeBudget(scopeId);
 
   if (saved !== budget) {
-    throw new Error("Unable to verify the saved budget. Refresh the board.");
+    throw new Error("Unable to verify saved budget.");
   }
 }
 
-function openBudgetEditor(scopeId) {
-  if (
-    state.contextBoard !== BOARD_ID ||
-    document.getElementById("budgetEditor")
-  ) {
+function editBudgetCell(button) {
+  const scopeId = button.dataset.editBudget;
+
+  if (state.contextBoard !== BOARD_ID || savingBudgets.has(scopeId)) {
     return;
   }
 
-  const scope = state.scopes.find((s) => s.id === String(scopeId));
+  const scope = state.scopes.find((s) => s.id === scopeId);
 
   if (!scope) return;
 
   const original = scope.budget;
-  const dialog = document.createElement("dialog");
+  const wrapper = document.createElement("div");
 
-  dialog.id = "budgetEditor";
-  dialog.className = "quotation-editor";
+  wrapper.className = "budget-cell editing";
 
-  dialog.innerHTML = `
-    <form id="budgetForm">
-
-      <h2>Edit Scope Budget</h2>
-
-      <p>${esc(scope.project)}</p>
-      <h3>${esc(scope.name)}</h3>
-
-      <label for="scopeBudget">
-        Budget (€)
-      </label>
-
-      <input
-        id="scopeBudget"
-        name="budget"
-        type="number"
-        min="0"
-        step="0.01"
-        value="${esc(scope.budget ?? "")}"
-        required
-      >
-
-      <p id="budgetError"
-        role="alert"
-        style="color:#b8324a;margin:0">
-      </p>
-
-      <div class="editor-actions">
-        <button type="button" id="cancelBudget">
-          Cancel
-        </button>
-
-        <button type="submit" class="primary-btn">
-          Save Budget
-        </button>
-      </div>
-
-    </form>
+  wrapper.innerHTML = `
+    <small>Budget</small>
+    <input
+      type="number"
+      min="0"
+      step="0.01"
+      required
+      aria-label="Scope budget in euro"
+      title="Enter to save. Escape to cancel."
+      value="${esc(original ?? "")}"
+    >
   `;
 
-  document.body.appendChild(dialog);
+  button.replaceWith(wrapper);
 
-  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  const input = wrapper.querySelector("input");
 
-  const form = dialog.querySelector("form");
-  const save = form.querySelector('[type="submit"]');
-  const cancel = dialog.querySelector("#cancelBudget");
-  const errorBox = dialog.querySelector("#budgetError");
+  input.focus();
+  input.select();
 
-  let busy = false;
+  let finished = false;
 
-  cancel.onclick = () => dialog.close();
+  function cancel() {
+    if (finished || savingBudgets.has(scopeId)) return;
 
-  dialog.addEventListener("cancel", (event) => {
-    if (busy) event.preventDefault();
-  });
+    finished = true;
+    wrapper.replaceWith(button);
+  }
 
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
+  async function save() {
+    if (finished || savingBudgets.has(scopeId)) return;
 
-    if (busy) return;
+    if (!input.checkValidity()) {
+      input.reportValidity();
+      return;
+    }
 
-    busy = true;
-    save.disabled = true;
-    cancel.disabled = true;
-    save.textContent = "Saving...";
-    errorBox.textContent = "";
+    const budget = Number(input.value);
+
+    savingBudgets.add(scopeId);
+    input.disabled = true;
 
     try {
-      const fields = new FormData(form);
-      const budget = Number(fields.get("budget"));
+      await saveScopeBudget(scopeId, budget, original);
 
-      await updateScopeBudget(scopeId, budget, original);
+      scope.budget = budget;
+      finished = true;
 
-      dialog.close();
-
-      await loadBoard();
+      renderResults();
 
       monday.execute("notice", {
-        message: "Scope budget updated.",
+        message: "Budget updated.",
         type: "success",
       });
+
+      await loadBoard();
     } catch (error) {
       AM.reportApiFailure(error);
-      errorBox.textContent = error.message;
+
+      monday.execute("notice", {
+        message: error.message,
+        type: "error",
+      });
     } finally {
-      busy = false;
-      save.disabled = false;
-      cancel.disabled = false;
-      save.textContent = "Save Budget";
+      savingBudgets.delete(scopeId);
+
+      if (!finished && input.isConnected) {
+        input.disabled = false;
+        input.focus();
+      }
+    }
+  }
+
+  input.addEventListener("keydown", (event) => {
+    event.stopPropagation();
+
+    if (event.key === "Enter") {
+      event.preventDefault();
+      save();
+    }
+
+    if (event.key === "Escape") {
+      event.preventDefault();
+      cancel();
     }
   });
 
-  dialog.showModal();
+  input.addEventListener("blur", () => {
+    if (!savingBudgets.has(scopeId)) cancel();
+  });
 }

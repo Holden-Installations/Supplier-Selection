@@ -26,7 +26,7 @@ function wireEvents() {
     }
 
     if (button.dataset.editBudget) {
-      openBudgetEditor(button.dataset.editBudget);
+      editBudgetCell(button);
       return;
     }
 

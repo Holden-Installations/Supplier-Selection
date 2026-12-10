@@ -124,15 +124,16 @@ function scopeCard(scope, children) {
 
   return `
     <section class="scope-card">
-    <div class="scope-header-row">
-      <button class="scope-header"
-        data-toggle="${esc(scope.id)}"
-        aria-expanded="${expanded}">
+      <div class="scope-header">
 
-        <span class="scope-name">
+        <button
+          type="button"
+          class="scope-name scope-toggle"
+          data-toggle="${esc(scope.id)}"
+          aria-expanded="${expanded}">
           ${expanded ? "▾" : "▸"} ${esc(scope.name)}
           <small>${esc(scope.project)}</small>
-        </span>
+        </button>
 
         <span>
           <small>Due date</small>
@@ -144,10 +145,14 @@ function scopeCard(scope, children) {
           ${metrics.assigned}/${metrics.total}
         </span>
 
-        <span>
+        <button
+          type="button"
+          class="budget-cell"
+          data-edit-budget="${esc(scope.id)}"
+          title="Click to edit budget">
           <small>Budget</small>
           ${esc(money(scope.budget))}
-        </span>
+        </button>
 
         <span>
           <small>Agreed value · ${metrics.priced}/${metrics.total}</small>
@@ -155,16 +160,8 @@ function scopeCard(scope, children) {
         </span>
 
         ${statusLabel(scope.status)}
-        </button>
 
-        <button
-          type="button"
-          class="edit-budget-btn"
-          data-edit-budget="${esc(scope.id)}">
-          Edit Budget
-        </button>
-
-        </div>
+      </div>
 
       ${
         expanded
