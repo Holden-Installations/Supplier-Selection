@@ -25,6 +25,11 @@ function wireEvents() {
       return;
     }
 
+    if (button.dataset.selectQuote) {
+      selectSupplier(button.dataset.quoteItem, button.dataset.selectQuote);
+      return;
+    }
+
     if (button.dataset.editBudget) {
       editBudgetCell(button);
       return;

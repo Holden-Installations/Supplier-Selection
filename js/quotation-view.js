@@ -170,6 +170,20 @@ function quotationRow(quote, data, child) {
       <td>
         <div class="row-actions">
           <button
+            class="${selected ? "" : "primary-btn"}"
+            data-select-quote="${esc(quote.id)}"
+            data-quote-item="${esc(child.id)}"
+            ${
+              selected ||
+              child.status === "Order Placed" ||
+              child.status === "Blocked" ||
+              quote.status !== "Received"
+                ? "disabled"
+                : ""
+            }>
+            ${selected ? "Selected" : "Select"}
+          </button>
+          <button
             data-edit-quote="${esc(quote.id)}"
             data-quote-item="${esc(child.id)}">
             Edit
