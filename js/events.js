@@ -25,6 +25,11 @@ function wireEvents() {
       return;
     }
 
+    if (button.dataset.editBudget) {
+      openBudgetEditor(button.dataset.editBudget);
+      return;
+    }
+
     if (button.dataset.editSubscope) {
       openSubscopeEditor(button.dataset.editSubscope);
       return;

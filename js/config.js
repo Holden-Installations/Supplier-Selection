@@ -1,7 +1,7 @@
 const BOARD_ID = 5109239190;
 const SUBITEM_BOARD_ID = 5109239328;
 const SUPPLIER_BOARD_ID = 5100466671;
-const BUILD_VERSION = "v16-supplier-document-management";
+const BUILD_VERSION = "v17-scope-budget-editing";
 
 const SCOPE_COLS = {
   due: "date4",
