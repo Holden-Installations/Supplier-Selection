@@ -105,6 +105,7 @@ async function fetchQuotationItem(itemId) {
           "${SUB_COLS.supplier}"
         ]) {
           id
+          text
           ... on BoardRelationValue {
             linked_items { id name }
           }
