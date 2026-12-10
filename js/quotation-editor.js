@@ -253,27 +253,30 @@ async function openQuotationEditor(itemId, quoteId = null) {
       );
     }
 
-    async function uploadDocuments(columnId) {
-      setBusy(true);
+    function uploadDocuments(columnId) {
+      if (submit.disabled) return;
+
       errorBox.textContent = "";
 
-      try {
-        if (state.contextBoard !== BOARD_ID) {
-          throw new Error("Board context has changed.");
-        }
+      if (state.contextBoard !== BOARD_ID) {
+        errorBox.textContent = "Board context has changed.";
+        return;
+      }
 
-        await monday.execute("triggerFilesUpload", {
+      monday
+        .execute("triggerFilesUpload", {
           boardId: SUBITEM_BOARD_ID,
           itemId: Number(itemId),
           columnId,
+        })
+        .then(() => {
+          if (dialog.open && !submit.disabled) {
+            return refreshDocuments();
+          }
+        })
+        .catch((error) => {
+          errorBox.textContent = error.message || String(error);
         });
-
-        await refreshDocuments();
-      } catch (error) {
-        errorBox.textContent = error.message || String(error);
-      } finally {
-        setBusy(false);
-      }
     }
 
     dialog.querySelector("#uploadQuotation").onclick = () =>
