@@ -237,46 +237,138 @@ async function openQuotationEditor(itemId, quoteId = null) {
       quote.specificationAssetIds || [],
     );
 
-    async function refreshDocuments() {
-      const latest = await fetchQuotationItem(itemId);
+    const pendingUploads = new Map();
 
-      if (textOf(latest, SUB_COLS.quotations) !== raw) {
-        throw new Error("Quotations have changed. Reopen the editor.");
-      }
+    let documentRefresh = Promise.resolve();
+    let openingUpload = false;
 
-      const fields = new FormData(form);
+    function refreshDocuments() {
+      const next = documentRefresh
+        .catch(() => {})
+        .then(async () => {
+          const latest = await fetchQuotationItem(itemId);
 
-      renderDocuments(
-        latest,
-        fields.getAll("assets"),
-        fields.getAll("specAssets"),
-      );
+          if (textOf(latest, SUB_COLS.quotations) !== raw) {
+            throw new Error("Quotations have changed. Reopen the editor.");
+          }
+
+          const fields = new FormData(form);
+
+          const quoteIds = new Set(fields.getAll("assets"));
+          const specIds = new Set(fields.getAll("specAssets"));
+
+          const columns = [
+            {
+              id: SUB_COLS.quotationFiles,
+              selected: quoteIds,
+              assigned: assignedQuotes,
+            },
+            {
+              id: SUB_COLS.specificationFiles,
+              selected: specIds,
+              assigned: assignedSpecs,
+            },
+          ];
+
+          for (const column of columns) {
+            const knownFiles = pendingUploads.get(column.id);
+
+            if (!knownFiles) continue;
+
+            const files = quotationFilesOf(latest, column.id);
+
+            for (const file of files) {
+              if (!knownFiles.has(file.id) && !column.assigned.has(file.id)) {
+                column.selected.add(file.id);
+              }
+
+              knownFiles.add(file.id);
+            }
+          }
+
+          if (dialog.open) {
+            renderDocuments(latest, [...quoteIds], [...specIds]);
+          }
+
+          return latest;
+        });
+
+      documentRefresh = next;
+
+      return next;
     }
+    let documentRefreshTimer;
 
-    function uploadDocuments(columnId) {
-      if (submit.disabled) return;
-
-      errorBox.textContent = "";
-
-      if (state.contextBoard !== BOARD_ID) {
-        errorBox.textContent = "Board context has changed.";
+    const unsubscribeDocuments = monday.listen("events", ({ data }) => {
+      if (
+        !dialog.open ||
+        submit.disabled ||
+        !pendingUploads.size ||
+        data?.type !== "change_column_value" ||
+        String(data.itemId) !== String(itemId)
+      ) {
         return;
       }
 
-      monday
-        .execute("triggerFilesUpload", {
-          boardId: SUBITEM_BOARD_ID,
-          itemId: Number(itemId),
-          columnId,
-        })
-        .then(() => {
-          if (dialog.open && !submit.disabled) {
-            return refreshDocuments();
-          }
-        })
-        .catch((error) => {
-          errorBox.textContent = error.message || String(error);
+      clearTimeout(documentRefreshTimer);
+
+      documentRefreshTimer = setTimeout(() => {
+        refreshDocuments().catch((error) => {
+          errorBox.textContent = error.message;
         });
+      }, 750);
+    });
+
+    dialog.addEventListener(
+      "close",
+      () => {
+        clearTimeout(documentRefreshTimer);
+        unsubscribeDocuments();
+      },
+      { once: true },
+    );
+
+    async function uploadDocuments(columnId) {
+      if (submit.disabled || openingUpload) return;
+
+      errorBox.textContent = "";
+      openingUpload = true;
+
+      try {
+        if (state.contextBoard !== BOARD_ID) {
+          throw new Error("Board context has changed.");
+        }
+
+        const latest = await refreshDocuments();
+
+        if (!dialog.open || submit.disabled) return;
+
+        const existingFiles = quotationFilesOf(latest, columnId);
+
+        pendingUploads.set(
+          columnId,
+          new Set(existingFiles.map((file) => file.id)),
+        );
+
+        monday
+          .execute("triggerFilesUpload", {
+            boardId: SUBITEM_BOARD_ID,
+            itemId: Number(itemId),
+            columnId,
+          })
+          .then(() => {
+            if (dialog.open && !submit.disabled) {
+              return refreshDocuments();
+            }
+          })
+          .catch((error) => {
+            errorBox.textContent = error.message || String(error);
+          });
+      } catch (error) {
+        errorBox.textContent = error.message || String(error);
+      } finally {
+        openingUpload = false;
+      }
     }
 
     dialog.querySelector("#uploadQuotation").onclick = () =>
@@ -313,6 +405,8 @@ async function openQuotationEditor(itemId, quoteId = null) {
       errorBox.textContent = "";
 
       try {
+        await refreshDocuments();
+
         const fields = new FormData(form);
 
         const supplier = suppliers.find(
