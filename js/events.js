@@ -15,6 +15,11 @@ function wireEvents() {
       return;
     }
 
+    if (button.dataset.removeQuote) {
+      removeQuotation(button.dataset.quoteItem, button.dataset.removeQuote);
+      return;
+    }
+
     if (button.dataset.editQuote) {
       openQuotationEditor(button.dataset.quoteItem, button.dataset.editQuote);
       return;

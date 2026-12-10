@@ -17,6 +17,14 @@ function quotationPanel(child) {
 
   const unassigned = files.filter((f) => !assignedIds.has(f.id));
 
+  const assignedSpecIds = new Set(
+    quotes.flatMap((q) => (q.specificationAssetIds || []).map(String)),
+  );
+
+  const unassignedSpecs = (child.specificationFiles || []).filter(
+    (f) => !assignedSpecIds.has(f.id),
+  );
+
   return `
     <div class="quotation-panel">
 
@@ -49,7 +57,8 @@ function quotationPanel(child) {
               <th>Received</th>
               <th>Quoted Value</th>
               <th>Lead Time</th>
-              <th>Documents</th>
+              <th>Quotation Files</th>
+              <th>Specifications</th>
               <th>Status</th>
               <th></th>
             </tr>
@@ -83,14 +92,31 @@ function quotationPanel(child) {
       `
           : ""
       }
-
+            ${
+              unassignedSpecs.length
+                ? `
+            <div class="unassigned-files">
+              <strong>Unassigned specification files</strong>
+              ${unassignedSpecs
+                .map((f) => `<div>${quotationFileLink(f)}</div>`)
+                .join("")}
+            </div>
+          `
+                : ""
+            }
     </div>
   `;
 }
 
 function quotationRow(quote, data, child) {
   const files = child.quotationFiles || [];
+  const specifications = child.specificationFiles || [];
   const selected = quote.id === data.selectedQuoteId;
+
+  const protectedSupplier =
+    selected ||
+    quote.status === "Selected" ||
+    (child.supplierIds || []).includes(String(quote.supplierId));
 
   return `
     <tr class="${selected ? "selected-quotation" : ""}">
@@ -124,15 +150,39 @@ function quotationRow(quote, data, child) {
       </td>
 
       <td>
+        ${
+          (quote.specificationAssetIds || [])
+            .map(
+              (id) => `
+              <div>${quotationFileLink(
+                specifications.find((f) => f.id === String(id)),
+              )}</div>
+            `,
+            )
+            .join("") || "—"
+        }
+      </td>
+
+      <td>
         ${statusLabel(selected ? "Selected" : quote.status)}
       </td>
 
       <td>
-        <button
-          data-edit-quote="${esc(quote.id)}"
-          data-quote-item="${esc(child.id)}">
-          Edit
-        </button>
+        <div class="row-actions">
+          <button
+            data-edit-quote="${esc(quote.id)}"
+            data-quote-item="${esc(child.id)}">
+            Edit
+          </button>
+
+          <button
+            class="danger-btn"
+            data-remove-quote="${esc(quote.id)}"
+            data-quote-item="${esc(child.id)}"
+            ${protectedSupplier ? "disabled" : ""}>
+            Remove
+          </button>
+        </div>
       </td>
     </tr>
   `;

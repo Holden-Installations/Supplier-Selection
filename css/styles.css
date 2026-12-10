@@ -362,3 +362,31 @@ footer {
   background: #fef2e2;
   color: #a8631a;
 }
+
+.document-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.danger-btn {
+  color: #b8324a;
+  border-color: #e8b3bd;
+  background: #fff;
+}
+
+.danger-btn:hover:not(:disabled) {
+  background: #fbe7ea;
+}
+
+.danger-btn:disabled {
+  opacity: 0.4;
+}
+
+#quotationFiles,
+#specificationFiles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
