@@ -47,7 +47,7 @@ is limited to 2,000 characters.
 
 ## monday.com API version
 
-All monday.com calls use API version **2026-07**, the same as the n8n workflows (handover document, Section 9.1).
+All monday.com calls use API version **2026-07**,
 It is set once with `monday.setApiVersion("2026-07")` in `js/monday-api.js`.
 
 To move to a newer API version, change that line, test on a test board, and release.
