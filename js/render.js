@@ -232,13 +232,6 @@ function subScopeRow(child) {
 
       <td>
         <div class="row-actions">
-          <button
-            class="quotation-toggle"
-            data-quotations="${esc(child.id)}"
-            aria-expanded="${expanded}">
-            ${expanded ? "▾" : "▸"}
-            Quotations (${count})
-          </button>
 
           <button data-edit-subscope="${esc(child.id)}">
             Edit
