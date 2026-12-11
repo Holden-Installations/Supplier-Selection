@@ -211,7 +211,16 @@ function subScopeRow(child) {
 
   return `
     <tr>
-      <td>${esc(child.name)}</td>
+     <td>
+        <button
+          type="button"
+          class="scope-toggle"
+          data-quotations="${esc(child.id)}"
+          aria-expanded="${expanded}">
+          ${expanded ? "▾" : "▸"} ${esc(child.name)}
+          <small>${count} ${count === 1 ? "supplier" : "suppliers"}</small>
+        </button>
+      </td>
 
       <td class="${child.supplier ? "" : "muted"}">
         ${esc(child.supplier || "Unassigned")}
@@ -223,13 +232,6 @@ function subScopeRow(child) {
 
       <td>
         <div class="row-actions">
-          <button
-            class="quotation-toggle"
-            data-quotations="${esc(child.id)}"
-            aria-expanded="${expanded}">
-            ${expanded ? "▾" : "▸"}
-            Quotations (${count})
-          </button>
 
           <button data-edit-subscope="${esc(child.id)}">
             Edit
