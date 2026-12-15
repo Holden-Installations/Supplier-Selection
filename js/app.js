@@ -1,59 +1,120 @@
-wireEvents();
-
-function applyContext(context) {
-  const boardId = Number(context?.boardId || context?.boardIds?.[0]);
-
-  if (!boardId || boardId === state.contextBoard) return;
-
-  state.contextBoard = boardId;
-  state.error = null;
-
-  if (boardId !== BOARD_ID) {
-    state.loading = false;
-    render();
-    return;
+/* Supplier Selection v22: restricted commercial interface. */
+(function(){
+  'use strict';
+  const M=window.SSModel;
+  const C=Object.freeze({...SUB_COLS,budget:'numeric_mma2avet',material:'board_relation_mm9p9v9y'});
+  const P=SCOPE_COLS;
+  const root=document.getElementById('app');
+  const S={board:null,scopes:[],suppliers:[],supplierTime:0,expanded:new Set(),children:new Set(),project:'All',search:'',loading:false,loaded:false,error:'',notice:'',warning:'',pending:false,busy:false};
+  let schemaTime=0, timer, supplierFlight=null, epoch=0;
+  const json=JSON.stringify;
+  const e=esc;
+  const qId=v=>json(M.id(v));
+  const col=(i,k)=>{const c=i?.column_values?.find(x=>x.id===k);if(!c)throw Error('Missing column '+k+'. Refresh or contact Digital.');return c;};
+  const txt=(i,k)=>String(col(i,k).text??'');
+  const num=(i,k)=>M.amount(txt(i,k));
+  const related=(i,k)=>{const c=col(i,k);if(!Array.isArray(c.linked_item_ids))throw Error('Relationship is unavailable: '+k);return M.ids(c.linked_item_ids);};
+  const docs=(i,k)=>{const v=col(i,k).files;if(!Array.isArray(v))throw Error('Documents are unavailable: '+k);return v.filter(f=>f.__typename==='FileAssetValue').map(f=>({id:M.id(f.asset_id),name:String(f.name||'Document'),url:f.asset?.url||''}));};
+  const columnFields='id text ... on BoardRelationValue { linked_item_ids linked_items { id name } } ... on FileValue { files { __typename ... on FileAssetValue { asset_id name asset { url } } } }';
+  const childFields=`id name board { id } parent_item { id board { id } } column_values(ids:${json(Object.values(C))}) { ${columnFields} }`;
+  const scopeFields=`id name board { id } group { id title } column_values(ids:${json(Object.values(P))}) { id text } subitems { ${childFields} }`;
+  function context(){if(S.board!==BOARD_ID)throw Error('Open Supplier Selection on the Bulk Orders board.');}
+  async function api(query){context();const response=await AM.wrapApiCall(monday.api(query));if(response?.errors?.length)throw Error(response.errors.map(x=>x.message).join('; '));if(!response?.data)throw Error('No data returned from monday.com.');context();return response.data;}
+  async function schema(force=false){
+    if(!force&&Date.now()-schemaTime<60000)return;
+    const d=await api(`query { boards(ids:[${BOARD_ID},${SUBITEM_BOARD_ID},${SUPPLIER_BOARD_ID}]) { id columns { id type settings } } }`);
+    const check=(board,k,type)=>{const c=d.boards?.find(b=>String(b.id)===String(board))?.columns?.find(x=>x.id===k);if(!c||c.type!==type)throw Error('Missing or changed column '+k+' on board '+board+'.');return c;};
+    check(BOARD_ID,P.budget,'numbers');check(BOARD_ID,P.status,'status');check(BOARD_ID,P.due,'date');
+    check(SUBITEM_BOARD_ID,C.budget,'numbers');check(SUBITEM_BOARD_ID,C.value,'numbers');check(SUBITEM_BOARD_ID,C.status,'status');check(SUBITEM_BOARD_ID,C.quotations,'long_text');check(SUBITEM_BOARD_ID,C.quotationFiles,'file');check(SUBITEM_BOARD_ID,C.specificationFiles,'file');check(SUBITEM_BOARD_ID,C.material,'board_relation');
+    const relation=check(SUBITEM_BOARD_ID,C.supplier,'board_relation');const settings=typeof relation.settings==='string'?JSON.parse(relation.settings):relation.settings;
+    if(!settings?.allowMultipleItems||!Array.isArray(settings.boardIds)||settings.boardIds.length!==1||String(settings.boardIds[0])!==String(SUPPLIER_BOARD_ID))throw Error('Supplier column must link to the Supplier Register and allow multiple items.');
+    for(const [k,t] of [['text_mm5amjzc','text'],['email_mm9pysxv','email'],['phone_mm9pk5g5','phone']])check(SUPPLIER_BOARD_ID,k,t);
+    schemaTime=Date.now();
   }
-
-  loadBoard();
-}
-
-monday.listen("context", (res) => {
-  applyContext(res?.data);
-});
-
-monday
-  .get("context")
-  .then((res) => {
-    if (state.contextBoard == null) {
-      applyContext(res?.data);
-    }
-
-    if (state.contextBoard == null) {
-      state.error = "Unable to identify the current board.";
-      render();
-    }
-  })
-  .catch((error) => {
-    if (state.contextBoard == null) {
-      state.error = "Could not retrieve board context.";
-      AM.reportLoadFailure(error, state.error);
-      render();
-    }
-  });
-
-let refreshTimer;
-
-monday.listen("events", () => {
-  if (document.hidden || state.contextBoard !== BOARD_ID) return;
-
-  clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(loadBoard, 1000);
-});
-
-setInterval(() => {
-  if (!document.hidden && state.contextBoard === BOARD_ID) {
-    loadBoard();
+  async function pages(board,fields){const d=await api(`query { boards(ids:[${board}]) { id items_page(limit:100) { cursor items { ${fields} } } } }`);let p=d.boards?.find(b=>String(b.id)===String(board))?.items_page;if(!Array.isArray(p?.items))throw Error('Cannot read board '+board);const items=[...p.items],seen=new Set();while(p.cursor){if(seen.has(p.cursor))throw Error('Repeated board cursor.');seen.add(p.cursor);p=(await api(`query { next_items_page(limit:100,cursor:${json(p.cursor)}) { cursor items { ${fields} } } }`)).next_items_page;if(!Array.isArray(p?.items))throw Error('Incomplete board results.');items.push(...p.items);}if(new Set(items.map(i=>String(i.id))).size!==items.length)throw Error('Duplicate board items returned. Refresh.');return items;}
+  function child(i,parent){
+    if(Number(i.board?.id)!==SUBITEM_BOARD_ID||Number(i.parent_item?.board?.id)!==BOARD_ID||String(i.parent_item?.id)!==String(parent))throw Error('Invalid sub-scope relationship.');
+    const c={id:M.id(i.id),parent:M.id(parent),name:i.name,budget:num(i,C.budget),value:num(i,C.value),status:txt(i,C.status)||'Not Started',raw:txt(i,C.quotations),supplierIds:related(i,C.supplier),materialIds:related(i,C.material),quoteFiles:docs(i,C.quotationFiles),specFiles:docs(i,C.specificationFiles),data:null,dataError:''};
+    try{c.data=M.parse(c.raw,c.supplierIds,c.value);}catch(err){c.dataError=err.message;}
+    return c;
   }
-}, 60000);
-
-render();
+  function scope(i){if(Number(i.board?.id)!==BOARD_ID||!Array.isArray(i.subitems))throw Error('Invalid scope record.');const project=i.group?.title||'Unassigned';const prefix=project+' - ';const s={id:M.id(i.id),name:i.name.startsWith(prefix)?i.name.slice(prefix.length):i.name,project,due:txt(i,P.due),storedBudget:num(i,P.budget),storedStatus:txt(i,P.status),children:i.subitems.map(c=>child(c,i.id))};s.totals=M.totals(s.children);return s;}
+  const snapshot=c=>json([c.name,c.budget,c.value,c.status,c.raw,c.supplierIds,c.materialIds]);
+  async function readScope(id){const d=await api(`query { items(ids:[${qId(id)}]) { ${scopeFields} } }`);const i=d.items?.[0];if(!i||String(i.id)!==String(id))throw Error('Scope no longer exists.');return scope(i);}
+  async function readChild(id,parent){const d=await api(`query { items(ids:[${qId(id)}]) { ${childFields} } }`);const i=d.items?.[0];if(!i||String(i.id)!==String(id))throw Error('Sub-scope no longer exists.');return child(i,parent);}
+  async function suppliers(force=false){if(!force&&S.supplierTime&&Date.now()-S.supplierTime<60000)return S.suppliers;if(supplierFlight)return supplierFlight;
+    const generation=epoch;supplierFlight=(async()=>{const items=await pages(SUPPLIER_BOARD_ID,'id name column_values(ids:["text_mm5amjzc","email_mm9pysxv","phone_mm9pk5g5"]) { id text } subitems { id name column_values(ids:["email_mma2409z","phone_mma2dpt2"]) { id text } }');const list=items.map(i=>{const primary={name:txt(i,'text_mm5amjzc'),email:txt(i,'email_mm9pysxv'),phone:txt(i,'phone_mm9pk5g5')};const contacts=[primary,...(i.subitems||[]).map(c=>({name:c.name,email:txt(c,'email_mma2409z'),phone:txt(c,'phone_mma2dpt2')}))].filter(c=>c.name||c.email||c.phone);return{id:M.id(i.id),name:i.name,contacts:[...new Map(contacts.map(c=>[json([M.key(c.name),M.key(c.email),M.key(c.phone)]),c])).values()]};}).sort((a,b)=>a.name.localeCompare(b.name));if(epoch!==generation)throw Error('Board context changed.');S.suppliers=list;S.supplierTime=Date.now();return list;})();try{return await supplierFlight;}finally{supplierFlight=null;}}
+  const findScope=id=>S.scopes.find(s=>s.id===String(id));
+  const findChild=id=>S.scopes.flatMap(s=>s.children).find(c=>c.id===String(id));
+  const findSupplier=id=>S.suppliers.find(s=>s.id===String(id));
+  function requireChild(id){const c=findChild(id);if(!c)throw Error('Sub-scope is unavailable. Refresh.');return c;}
+  async function mutate(board,id,values){await schema();context();if(![BOARD_ID,SUBITEM_BOARD_ID].includes(board))throw Error('Invalid write board.');const d=await api(`mutation { change_multiple_column_values(board_id:${board}, item_id:${qId(id)}, column_values:${json(json(values))}, create_labels_if_missing:false) { id } }`);if(String(d.change_multiple_column_values?.id)!==String(id))throw Error('Save not confirmed. Refresh before retrying.');}
+  // Re-read the parent before each roll-up; never overwrite an unallocated legacy budget silently.
+  async function reconcile(id,{allowClear=false}={}){let s=await readScope(id);const t=s.totals;const patch={};if(t.budget===null&&s.storedBudget!==null&&s.storedBudget!==0&&s.children.length&&!allowClear)throw Error('Existing parent budget is not allocated. Enter the sub-scope budgets before reconciliation.');if(s.storedBudget!==t.budget)patch[P.budget]=t.budget===null?null:String(t.budget);if(s.storedStatus!==t.status)patch[P.status]={label:t.status};if(!Object.keys(patch).length)return s;await mutate(BOARD_ID,id,patch);s=await readScope(id);if(s.storedBudget!==s.totals.budget||s.storedStatus!==s.totals.status)throw Error('Scope total changed during update. Refresh to reconcile.');return s;}
+  function displayError(err){S.notice='';S.error=err.message||String(err);AM.reportApiFailure(err);render();}
+  async function load({sync=true}={}){
+    if(S.board!==BOARD_ID)return;if(S.loading||S.busy){S.pending=true;return;}
+    const generation=epoch;S.loading=true;S.error='';S.warning='';render();
+    try{await schema();const list=(await pages(BOARD_ID,scopeFields)).map(scope);if(epoch!==generation)return;if(!S.loaded&&list.length)S.expanded.add(list[0].id);S.scopes=list;S.loaded=true;
+      if(sync){for(let i=0;i<list.length;i++){const s=list[i];if(s.storedBudget===s.totals.budget&&s.storedStatus===s.totals.status)continue;try{list[i]=await reconcile(s.id);}catch(err){S.warning='Some scope totals could not be saved: '+err.message;}}}
+      if(!S.supplierTime)try{await suppliers();}catch(err){S.warning+=(S.warning?' ':'')+'Supplier Register could not be loaded: '+err.message;}
+    }catch(err){if(epoch===generation){S.error=err.message||String(err);AM.reportLoadFailure(err,'Cannot load Bulk Orders');}}
+    finally{if(epoch===generation){S.loading=false;render();if(S.pending){S.pending=false;queueMicrotask(()=>load({sync:false}));}}}
+  }
+  async function operation(work,success='Saved.'){if(S.loading||S.busy)throw Error('An update is in progress. Try again after it completes.');context();S.busy=true;S.error='';S.notice='';render();try{await work();S.notice=success;}finally{S.busy=false;await load({sync:false});}}
+  async function unchanged(original){const latest=await readChild(original.id,original.parent);if(snapshot(latest)!==snapshot(original))throw Error('This sub-scope changed. Refresh and reopen the editor.');return latest;}
+  async function saveQuote(original, next, {awardChanged=false}={}){
+    let fresh=await unchanged(original);if(fresh.dataError)throw Error(fresh.dataError);const data=M.validate(next);const previous=fresh.data;
+    if(awardChanged)M.assertUnlocked(fresh.status);
+    if(['Order Placed','Blocked'].includes(fresh.status)&&json(M.awards(previous).map(q=>[q.id,q.supplierId,q.agreedValue,q.quotedValue,q.leadTimeDays]))!==json(M.awards(data).map(q=>[q.id,q.supplierId,q.agreedValue,q.quotedValue,q.leadTimeDays])))throw Error('Awarded supplier, price and lead time are locked.');
+    const available=new Set(fresh.quoteFiles.map(f=>f.id));for(const q of data.quotations){if(q.assetIds.some(id=>!available.has(id)))throw Error('A quotation document is unavailable. Refresh documents.');}
+    const register=await suppliers(true);const known=new Set(register.map(s=>s.id));if(data.quotations.some(q=>!known.has(q.supplierId)))throw Error('A supplier is no longer in the Supplier Register.');
+    fresh=await unchanged(original);const finalAvailable=new Set(fresh.quoteFiles.map(f=>f.id));if(data.quotations.some(q=>q.assetIds.some(id=>!finalAvailable.has(id))))throw Error('Quotation documents changed. Refresh.');
+    const raw=M.serialize(data),value=M.awardTotal(data),supplierIds=M.awardIds(data),status=M.childStatus(data,fresh.status);
+    const patch={[C.quotations]:{text:raw}};if(!M.equalIds(fresh.supplierIds,supplierIds))patch[C.supplier]={item_ids:supplierIds.map(Number)};if(fresh.value!==value)patch[C.value]=value===null?null:String(value);if(fresh.status!==status)patch[C.status]={label:status};
+    await mutate(SUBITEM_BOARD_ID,fresh.id,patch);const saved=await readChild(fresh.id,fresh.parent);if(saved.raw!==raw||saved.value!==value||saved.status!==status||!M.equalIds(saved.supplierIds,supplierIds)||saved.dataError)throw Error('Quotation write could not be verified. Refresh; do not retry blindly.');await reconcile(fresh.parent);
+  }
+  async function saveBudget(original,input){const budget=M.amount(input);const fresh=await unchanged(original);if(fresh.budget===budget)return;await mutate(SUBITEM_BOARD_ID,fresh.id,{[C.budget]:budget===null?null:String(budget)});const saved=await readChild(fresh.id,fresh.parent);if(saved.budget!==budget)throw Error('Budget save could not be verified.');await reconcile(fresh.parent,{allowClear:true});}
+  async function rename(original,input){const name=M.name(input),fresh=await unchanged(original),s=await readScope(fresh.parent);if(s.children.some(c=>c.id!==fresh.id&&M.key(c.name)===M.key(name)))throw Error('This sub-scope already exists.');if(fresh.name===name)return;await mutate(SUBITEM_BOARD_ID,fresh.id,{name});if((await readChild(fresh.id,fresh.parent)).name!==name)throw Error('Name save could not be verified.');await reconcile(fresh.parent);}
+  async function createChild(scopeId,input){const name=M.name(input),s=await readScope(scopeId);if(s.children.some(c=>M.key(c.name)===M.key(name)))throw Error('This sub-scope already exists.');await schema();const d=await api(`mutation { create_subitem(parent_item_id:${qId(s.id)},item_name:${json(name)},column_values:${json(json({[C.status]:{label:'Not Started'}}))}) { id name } }`);const id=M.id(d.create_subitem?.id);const saved=await readChild(id,s.id);if(saved.name!==name)throw Error('Creation could not be verified. Refresh.');S.expanded.add(s.id);S.children.add(id);await reconcile(s.id);}
+  async function archive(original){const fresh=await unchanged(original);M.assertArchive(fresh);await schema();const d=await api(`mutation { archive_item(item_id:${qId(fresh.id)}) { id } }`);if(String(d.archive_item?.id)!==fresh.id)throw Error('Archive was not confirmed.');const s=await readScope(fresh.parent);if(s.children.some(c=>c.id===fresh.id))throw Error('Archive could not be verified.');await reconcile(fresh.parent,{allowClear:true});}
+  function btn(label,action,id,extra='',disabled=false){return `<button type="button" data-action="${e(action)}" data-id="${e(id)}" ${extra} ${disabled?'disabled':''}>${e(label)}</button>`;}
+  function statusLabel(status){return `<span class="status" data-status="${e(status)}">${e(status)}</span>`;}
+  function fileMarkup(c,f,column){return btn(f.name,'preview',c.id,`data-asset="${e(f.id)}" data-column="${e(column)}" class="ss-file"`);}
+  function fileList(c,files,column){return files.length?files.map(f=>fileMarkup(c,f,column)).join(' '):'<span class="muted">No files</span>';}
+  const minMark=(value,best,label)=>value!==null&&value===best?`<span class="ss-best">${label}</span>`:'';
+  function quoteRow(c,q,best){const chosen=q.agreedValue!==null,locked=['Order Placed','Blocked'].includes(c.status),supplier=findSupplier(q.supplierId);const name=supplier?.name||q.supplierName||q.supplierId;const files=q.assetIds.map(id=>c.quoteFiles.find(f=>f.id===id));return `<tr class="${chosen?'selected-quotation':''}"><td><strong>${e(name)}</strong><small>${btn('Contacts','contacts',q.supplierId)}</small>${q.comments?`<small>${e(q.comments)}</small>`:''}</td><td>${e(fmtDate(q.rfqIssued))}<small>${e(fmtDate(q.quotationReceived))}</small></td><td>${e(money(q.quotedValue))}${minMark(q.quotedValue,best.price,'Lowest')}</td><td>${q.leadTimeDays===null?'—':e(q.leadTimeDays)+' days'}${minMark(q.leadTimeDays,best.lead,'Fastest')}</td><td>${files.length?files.map(f=>f?fileMarkup(c,f,C.quotationFiles):'<span class="error">Missing document</span>').join(' '):'<span class="muted">No quote file</span>'}</td><td>${chosen?`<label class="ss-input-label">Agreed value (€)<input type="number" min="0" step="0.01" data-change="award" data-id="${e(c.id)}" data-quote="${e(q.id)}" value="${e(q.agreedValue)}" ${locked||S.busy||S.loading?'disabled':''}></label>`:'—'}</td><td>${chosen?'<span class="ss-best">Selected</span>':''}<div class="row-actions ss-wrap">${btn(chosen?'Unselect':'Select','award',c.id,`data-quote="${e(q.id)}" class="${chosen?'':'primary-btn'}"`,locked||(!chosen&&(q.quotedValue===null||q.leadTimeDays===null))||S.busy||S.loading)}${btn('Edit','quote',c.id,`data-quote="${e(q.id)}"`,S.busy||S.loading)}${btn('Remove','remove',c.id,`data-quote="${e(q.id)}" class="danger-btn"`,chosen||S.busy||S.loading)}</div></td></tr>`;}
+  function comparison(c){if(c.dataError)return `<p class="error">${e(c.dataError)}</p>`;const d=c.data,best=M.best(d);const used=new Set(d.quotations.flatMap(q=>q.assetIds));const unassigned=c.quoteFiles.filter(f=>!used.has(f.id));return `<div class="ss-comparison"><div class="ss-section-head"><div><strong>Supplier comparison</strong><small>${d.quotations.length} supplier(s) · ${M.awards(d).length} selected</small></div>${btn('+ Add supplier','quote',c.id,'class="primary-btn"',S.busy||S.loading||['Order Placed','Blocked'].includes(c.status))}</div><div class="ss-specs"><strong>Shared specifications</strong> ${fileList(c,c.specFiles,C.specificationFiles)} ${btn('Upload specification','specs',c.id,'',S.busy||S.loading)}</div>${d.quotations.length?`<div class="table-wrap"><table class="ss-quotes"><thead><tr><th>Supplier</th><th>Requested / received</th><th>Quote</th><th>Lead time</th><th>Quotation documents</th><th>Award</th><th>Actions</th></tr></thead><tbody>${d.quotations.map(q=>quoteRow(c,q,best)).join('')}</tbody></table></div>`:'<p class="ss-empty">Add a supplier to start the comparison.</p>'}${unassigned.length?`<div class="ss-specs"><strong>Unassigned quotation documents</strong> ${fileList(c,unassigned,C.quotationFiles)}<small>Attach these to the correct supplier in Edit quotation.</small></div>`:''}</div>`;}
+  function childCard(c){const open=S.children.has(c.id),locked=['Order Placed','Blocked'].includes(c.status);let canArchive=false;try{M.assertArchive(c);canArchive=true;}catch{}return `<div class="ss-child"><div class="ss-child-head"><button class="scope-toggle" type="button" data-action="toggle-child" data-id="${e(c.id)}" aria-expanded="${open}">${open?'▾':'▸'} ${e(c.name)}<small>${c.data?.quotations.length??'?'} suppliers</small></button>${statusLabel(c.status)}<label class="ss-input-label">Budget (€)<input type="number" min="0" step="0.01" placeholder="Not set" data-change="budget" data-id="${e(c.id)}" value="${e(c.budget??'')}" ${S.busy||S.loading?'disabled':''}></label><span><small>Agreed</small>${e(money(c.value))}</span><span class="${c.budget!==null&&(c.value??0)>c.budget?'ss-over':''}"><small>Remaining</small>${e(money(M.difference(c.budget,c.value??0)))}</span><div class="row-actions ss-wrap">${btn('Rename','rename',c.id,'',S.busy||S.loading)}${btn('Archive','archive',c.id,'class="danger-btn"',!canArchive||S.busy||S.loading)}</div></div>${locked?'<p class="ss-locked">Awards locked for this sub-scope.</p>':''}${open?comparison(c):''}</div>`;}
+  function scopeCard(s){const t=s.totals,open=S.expanded.has(s.id);return `<section class="scope-card"><div class="ss-scope-head"><button class="scope-toggle" type="button" data-action="toggle-scope" data-id="${e(s.id)}" aria-expanded="${open}">${open?'▾':'▸'} ${e(s.name)}<small>${e(s.project)}</small></button><span><small>Booking due date</small>${e(fmtDate(s.due))}</span><span><small>Budget${t.missing?' · '+t.missing+' not set':''}</small>${e(money(t.budget))}</span><span><small>Agreed value</small>${e(money(t.agreed))}</span><span class="${t.remaining!==null&&t.remaining<0?'ss-over':''}"><small>Remaining${t.missing?' · partial':''}</small>${e(money(t.remaining))}</span>${statusLabel(t.status)}</div>${open?`<div class="ss-children">${s.children.map(childCard).join('')}${btn('+ Add sub-scope','add-child',s.id,'class="ss-add"',S.busy||S.loading)}</div>`:''}</section>`;}
+  function visible(){const term=M.key(S.search);return S.scopes.filter(s=>S.project==='All'||s.project===S.project).filter(s=>!term||M.key(s.name).includes(term)||s.children.some(c=>M.key(c.name).includes(term)||(c.data?.quotations||[]).some(q=>M.key(findSupplier(q.supplierId)?.name||q.supplierName).includes(term))));}
+  function renderResults(){const r=root.querySelector('#results');if(!r)return;const list=visible();r.innerHTML=`<p class="result-count">${list.length} scopes</p>${list.map(scopeCard).join('')||'<p class="ss-empty">No matching scopes.</p>'}`;}
+  function render(){if(S.board!==BOARD_ID){root.innerHTML=`<div class="message">${e(S.error||(S.board===null?'Connecting to monday.com...':'Open Supplier Selection on Bulk Orders.'))}</div>`;return;}const active=document.activeElement,focused=active?.id==='searchBox',caret=focused?active.selectionStart:null;const projects=['All',...new Set(S.scopes.map(s=>s.project))];root.innerHTML=`<main class="register"><header class="toolbar"><div><h1>Supplier Selection</h1><small>Bulk orders · Budget and supplier comparison</small></div><div class="filters"><label><span class="ss-sr">Project</span><select id="projectFilter" aria-label="Project">${projects.map(p=>`<option value="${e(p)}" ${S.project===p?'selected':''}>${e(p==='All'?'All projects':p)}</option>`).join('')}</select></label><input id="searchBox" placeholder="Search scopes or suppliers" aria-label="Search" value="${e(S.search)}">${btn(S.loading?'Refreshing…':'Refresh','refresh','', '',S.loading||S.busy)}</div></header>${S.error?`<p class="error" role="alert">${e(S.error)}</p>`:''}${S.warning?`<p class="ss-warning" role="status">${e(S.warning)}</p>`:''}${S.notice?`<p class="ss-success" role="status">${e(S.notice)}</p>`:''}${S.busy?'<p role="status" class="muted">Saving changes…</p>':''}<div id="results"></div><footer>${e(BUILD_VERSION)} · ${S.loaded?'Connected to Bulk Orders':'Loading'}</footer></main>`;renderResults();if(focused){const f=root.querySelector('#searchBox');f.focus();f.setSelectionRange(caret,caret);}}
+  function contactsMarkup(s){return s?.contacts.length?s.contacts.map(c=>`<div class="ss-contact"><strong>${e(c.name||'Contact')}</strong><span>${e(c.email)}</span><span>${e(c.phone)}</span></div>`).join(''):'<p class="muted">No contact details recorded.</p>';}
+  function modal(title,body,save,saveLabel='Save'){
+    if(document.querySelector('dialog[open]'))throw Error('Close the current editor first.');const d=document.createElement('dialog');d.className='quotation-editor ss-dialog';d.innerHTML=`<form><h2>${e(title)}</h2>${body}<p class="ss-dialog-error" role="alert"></p><div class="editor-actions"><button type="button" data-close>${save?'Cancel':'Close'}</button>${save?`<button type="submit" class="primary-btn">${e(saveLabel)}</button>`:''}</div></form>`;document.body.append(d);const form=d.querySelector('form'),err=d.querySelector('[role="alert"]');let busy=false;const close=()=>{if(!busy)d.close();};d.querySelector('[data-close]').onclick=close;d.addEventListener('cancel',ev=>{if(busy)ev.preventDefault();});d.addEventListener('close',()=>d.remove(),{once:true});
+    const run=async fn=>{if(busy)return;busy=true;const controls=[...form.querySelectorAll('button')];const old=controls.map(b=>b.disabled);controls.forEach(b=>b.disabled=true);err.textContent='';try{await fn();}catch(x){err.textContent=x.message||String(x);}finally{busy=false;controls.forEach((b,i)=>b.disabled=old[i]);}};
+    form.addEventListener('submit',ev=>{ev.preventDefault();if(!save)return;run(async()=>{await save(new FormData(form));d.close();});});d.showModal();return {d,form,run,err};
+  }
+  async function quoteEditor(id,quoteId){const c=requireChild(id);if(c.dataError)throw Error(c.dataError);const fresh=await readChild(c.id,c.parent);if(fresh.dataError)throw Error(fresh.dataError);const list=await suppliers();const q=quoteId?fresh.data.quotations.find(x=>x.id===quoteId):null;if(quoteId&&!q)throw Error('Quotation no longer exists.');if(!q&&['Order Placed','Blocked'].includes(fresh.status))throw Error('Sub-scope is locked.');const used=new Set(fresh.data.quotations.filter(x=>x.id!==quoteId).map(x=>x.supplierId));const assigned=new Set(fresh.data.quotations.filter(x=>x.id!==quoteId).flatMap(x=>x.assetIds));const selected=q?.agreedValue!=null,locked=selected&&['Order Placed','Blocked'].includes(fresh.status);
+    const {d,form,run}=modal(q?'Edit quotation':'Add supplier',`<label>Supplier<select name="supplier" required ${q?'disabled':''}><option value="">Select supplier</option>${list.map(s=>`<option value="${e(s.id)}" ${s.id===q?.supplierId?'selected':''} ${used.has(s.id)?'disabled':''}>${e(s.name)}</option>`).join('')}</select></label><div id="ss-contacts"></div><div class="quotation-fields"><label>Requested<input type="date" name="rfq" value="${e(q?.rfqIssued||'')}"></label><label>Received<input type="date" name="received" value="${e(q?.quotationReceived||'')}"></label><label>Quoted value (€)<input type="number" min="0" step="0.01" name="value" value="${e(q?.quotedValue??'')}" ${locked?'readonly':''}></label><label>Lead time (days)<input type="number" min="0" step="1" name="lead" value="${e(q?.leadTimeDays??'')}" ${locked?'readonly':''}></label></div><label>Commercial comments<textarea name="comments" maxlength="250" rows="3">${e(q?.comments||'')}</textarea></label><div class="ss-section-head"><strong>Quotation documents</strong><button type="button" data-upload>Upload quote</button></div><p class="muted">Upload, refresh, then tick the files for this supplier. Files are not assigned automatically.</p><div data-file-options></div><button type="button" data-refresh-files>Refresh documents</button>`,async fields=>{
+      const supplierId=q?q.supplierId:String(fields.get('supplier')||'');const supplier=list.find(x=>x.id===supplierId);if(!supplier||used.has(supplierId))throw Error('Select an available supplier.');const record={...(q||{}),id:q?.id||crypto.randomUUID(),supplierId,supplierName:supplier.name,quotedValue:M.amount(fields.get('value')),leadTimeDays:M.lead(fields.get('lead')),rfqIssued:M.date(fields.get('rfq')),quotationReceived:M.date(fields.get('received')),comments:String(fields.get('comments')||'').trim(),assetIds:fields.getAll('assets'),agreedValue:q?.agreedValue??null};const next=M.validate({...fresh.data,quotations:q?fresh.data.quotations.map(x=>x.id===q.id?record:x):[...fresh.data.quotations,record]});await operation(()=>saveQuote(fresh,next),'Quotation saved.');});
+    const select=form.querySelector('select');const contact=form.querySelector('#ss-contacts');function showContacts(){contact.innerHTML=contactsMarkup(list.find(x=>x.id===select.value));}select.addEventListener('change',showContacts);showContacts();
+    const options=form.querySelector('[data-file-options]');function showFiles(files,chosen){options.innerHTML=files.length?files.map(f=>`<label class="file-option"><input type="checkbox" name="assets" value="${e(f.id)}" ${chosen.has(f.id)?'checked':''} ${assigned.has(f.id)?'disabled':''}>${e(f.name)}${assigned.has(f.id)?' (another supplier)':''}</label>`).join(''):'<p class="muted">No quotation documents.</p>';}
+    showFiles(fresh.quoteFiles,new Set(q?.assetIds||[]));async function refreshFiles(){const current=await readChild(fresh.id,fresh.parent);if(snapshot(current)!==snapshot(fresh))throw Error('Quotation data changed. Reopen the editor.');const chosen=new Set(new FormData(form).getAll('assets'));showFiles(current.quoteFiles,chosen);}
+    form.querySelector('[data-refresh-files]').onclick=()=>run(refreshFiles);form.querySelector('[data-upload]').onclick=()=>run(async()=>{await unchanged(fresh);await schema();await monday.execute('triggerFilesUpload',{boardId:SUBITEM_BOARD_ID,itemId:Number(fresh.id),columnId:C.quotationFiles});await refreshFiles();});
+    const listener=monday.listen('events',({data}={})=>{if(d.open&&data?.type==='change_column_value'&&String(data.itemId)===fresh.id)run(refreshFiles);});d.addEventListener('close',()=>{if(typeof listener==='function')listener();load({sync:false});},{once:true});
+  }
+  async function preview(id,asset,column){const c=requireChild(id),fresh=await readChild(c.id,c.parent);const files=column===C.quotationFiles?fresh.quoteFiles:column===C.specificationFiles?fresh.specFiles:null;if(!files?.some(f=>f.id===asset))throw Error('Document no longer exists.');await monday.execute('openFilesDialog',{boardId:SUBITEM_BOARD_ID,itemId:Number(c.id),columnId:column,assetId:Number(M.id(asset))});}
+  async function click(b){const {action,id,quote,asset,column}=b.dataset;if(!action)return;switch(action){case 'toggle-scope':S.expanded.has(id)?S.expanded.delete(id):S.expanded.add(id);renderResults();return;case 'toggle-child':S.children.has(id)?S.children.delete(id):S.children.add(id);renderResults();return;case 'refresh':schemaTime=0;S.supplierTime=0;await load();return;case 'preview':await preview(id,asset,column);return;case 'contacts':{const s=(await suppliers()).find(x=>x.id===id);if(!s)throw Error('Supplier is unavailable.');modal(s.name,contactsMarkup(s));return;}case 'quote':await quoteEditor(id,quote);return;case 'add-child':modal('Add sub-scope','<label>Name<input name="name" required maxlength="255"></label>',f=>operation(()=>createChild(id,f.get('name')),'Sub-scope created.'),'Add sub-scope');return;}
+    const c=requireChild(id);switch(action){case 'rename':modal('Rename sub-scope',`<label>Name<input name="name" required maxlength="255" value="${e(c.name)}"></label>`,f=>operation(()=>rename(c,f.get('name')),'Sub-scope renamed.'));break;case 'archive':M.assertArchive(c);modal('Archive sub-scope',`<p>Archive ${e(c.name)}? Quotations and documents will be retained in the archived record.</p>`,()=>operation(()=>archive(c),'Sub-scope archived.'),'Archive');break;case 'remove':{const q=c.data?.quotations.find(x=>x.id===quote);if(!q||q.agreedValue!==null)throw Error('Unselect the supplier before removing it.');modal('Remove supplier',`<p>Remove ${e(q.supplierName)} from this comparison? The supplier register and uploaded files are retained.</p>`,()=>operation(()=>saveQuote(c,{...c.data,quotations:c.data.quotations.filter(x=>x.id!==quote)}),'Supplier removed.'),'Remove supplier');break;}case 'award':{M.assertUnlocked(c.status);const q=c.data?.quotations.find(x=>x.id===quote);if(!q)throw Error('Quotation no longer exists.');if(q.agreedValue===null){M.amount(q.quotedValue,true);M.lead(q.leadTimeDays,true);}const next=M.setAward(c.data,quote,q.agreedValue===null?q.quotedValue:null);await operation(()=>saveQuote(c,next,{awardChanged:true}),q.agreedValue===null?'Supplier selected.':'Supplier unselected.');break;}case 'specs':await operation(async()=>{await unchanged(c);await schema();await monday.execute('triggerFilesUpload',{boardId:SUBITEM_BOARD_ID,itemId:Number(c.id),columnId:C.specificationFiles});},'Specification upload opened. Refresh if the file is not visible yet.');break;}
+  }
+  root.addEventListener('click',ev=>{const b=ev.target.closest('button[data-action]');if(!b||b.disabled)return;click(b).catch(displayError);});
+  root.addEventListener('change',ev=>{const t=ev.target;if(t.id==='projectFilter'){S.project=t.value;renderResults();return;}if(!t.dataset.change)return;const input=t.value;Promise.resolve().then(async()=>{const c=requireChild(t.dataset.id);if(t.dataset.change==='budget')await operation(()=>saveBudget(c,input),'Budget saved.');else{M.assertUnlocked(c.status);const q=c.data?.quotations.find(x=>x.id===t.dataset.quote);if(!q||q.agreedValue===null)throw Error('Supplier is not selected.');const next=M.setAward(c.data,q.id,M.amount(input,true));await operation(()=>saveQuote(c,next,{awardChanged:true}),'Agreed value saved.');}}).catch(displayError);});
+  root.addEventListener('input',ev=>{if(ev.target.id==='searchBox'){S.search=ev.target.value;if(S.search.trim())for(const s of visible())S.expanded.add(s.id);renderResults();}});
+  root.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.dataset.change){ev.preventDefault();ev.target.blur();}});
+  function applyContext(c){const b=Number(c?.boardId||c?.boardIds?.[0]);if(!b||b===S.board)return;epoch++;S.board=b;S.scopes=[];S.loaded=false;S.loading=false;S.pending=false;S.supplierTime=0;schemaTime=0;S.error='';if(b===BOARD_ID)load();else render();}
+  monday.listen('context',r=>applyContext(r?.data));monday.get('context').then(r=>{if(S.board===null)applyContext(r?.data);if(S.board===null)throw Error('Could not identify board context.');}).catch(displayError);
+  monday.listen('events',({data}={})=>{if(S.board!==BOARD_ID)return;const board=Number(data?.boardId||0);if(board===SUPPLIER_BOARD_ID||board===5109234915||!board)S.supplierTime=0;if(board&&![BOARD_ID,SUBITEM_BOARD_ID,SUPPLIER_BOARD_ID,5109234915].includes(board))return;clearTimeout(timer);timer=setTimeout(()=>{if(!document.hidden&&!document.querySelector('dialog[open]')&&!document.activeElement?.dataset?.change)load();},1200);});
+  setInterval(()=>{if(!document.hidden&&!document.querySelector('dialog[open]')&&!document.activeElement?.dataset?.change&&!S.busy)load();},60000);render();
+})();
