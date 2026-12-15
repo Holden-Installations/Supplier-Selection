@@ -91,8 +91,9 @@ async function openQuotationEditor(itemId, quoteId = null) {
       otherQuotes.flatMap((q) => (q.assetIds || []).map(String)),
     );
 
-    // Specifications are scope documents and may be shared by suppliers.
-    const assignedSpecs = new Set();
+    const assignedSpecs = new Set(
+      otherQuotes.flatMap((q) => (q.specificationAssetIds || []).map(String)),
+    );
 
     dialog.innerHTML = `
       <form id="quotationForm">
@@ -183,7 +184,7 @@ async function openQuotationEditor(itemId, quoteId = null) {
         </button>
 
         <p class="muted">
-          Select the documents to associate with this supplier explicitly. Refresh Documents after uploading if needed.
+          Select the documents to associate with this supplier.
         </p>
 
         <p id="quotationSaveError" role="alert"></p>
@@ -203,7 +204,6 @@ async function openQuotationEditor(itemId, quoteId = null) {
       </form>
     `;
 
-    commercialAttachContacts(dialog, suppliers);
     const form = dialog.querySelector("form");
     const errorBox = dialog.querySelector("#quotationSaveError");
     const submit = form.querySelector('[type="submit"]');
@@ -278,7 +278,10 @@ async function openQuotationEditor(itemId, quoteId = null) {
             const files = quotationFilesOf(latest, column.id);
 
             for (const file of files) {
-              // Do not attribute uploads automatically: another user may have uploaded them.
+              if (!knownFiles.has(file.id) && !column.assigned.has(file.id)) {
+                column.selected.add(file.id);
+              }
+
               knownFiles.add(file.id);
             }
           }
@@ -320,7 +323,7 @@ async function openQuotationEditor(itemId, quoteId = null) {
       "close",
       () => {
         clearTimeout(documentRefreshTimer);
-        if (typeof unsubscribeDocuments === "function") unsubscribeDocuments();
+        unsubscribeDocuments();
       },
       { once: true },
     );
@@ -330,7 +333,6 @@ async function openQuotationEditor(itemId, quoteId = null) {
 
       errorBox.textContent = "";
       openingUpload = true;
-      setBusy(true);
 
       try {
         if (state.contextBoard !== BOARD_ID) {
@@ -339,7 +341,7 @@ async function openQuotationEditor(itemId, quoteId = null) {
 
         const latest = await refreshDocuments();
 
-        if (!dialog.open) return;
+        if (!dialog.open || submit.disabled) return;
 
         const existingFiles = quotationFilesOf(latest, columnId);
 
@@ -348,14 +350,14 @@ async function openQuotationEditor(itemId, quoteId = null) {
           new Set(existingFiles.map((file) => file.id)),
         );
 
-        await monday
+        monday
           .execute("triggerFilesUpload", {
             boardId: SUBITEM_BOARD_ID,
             itemId: Number(itemId),
             columnId,
           })
           .then(() => {
-            if (dialog.open) {
+            if (dialog.open && !submit.disabled) {
               return refreshDocuments();
             }
           })
@@ -366,7 +368,6 @@ async function openQuotationEditor(itemId, quoteId = null) {
         errorBox.textContent = error.message || String(error);
       } finally {
         openingUpload = false;
-        setBusy(false);
       }
     }
 
@@ -490,7 +491,7 @@ async function openQuotationEditor(itemId, quoteId = null) {
             : [...data.quotations, next],
         };
 
-        await saveQuotationData(itemId, updated, raw, commercialAwardSnapshot(item));
+        await saveQuotationData(itemId, updated, raw);
 
         dialog.close();
         await loadBoard();
@@ -605,7 +606,7 @@ async function removeQuotation(itemId, quoteId) {
           quotations: data.quotations.filter((q) => q.id !== quoteId),
         };
 
-        await saveQuotationData(itemId, updated, raw, commercialAwardSnapshot(item));
+        await saveQuotationData(itemId, updated, raw);
 
         dialog.close();
         await loadBoard();

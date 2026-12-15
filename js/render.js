@@ -136,7 +136,7 @@ function scopeCard(scope, children) {
         </button>
 
         <span>
-          <small>Decision / booking order</small>
+          <small>Due date</small>
           ${esc(fmtDate(scope.due))}
         </span>
 
@@ -149,7 +149,7 @@ function scopeCard(scope, children) {
           type="button"
           class="budget-cell"
           data-edit-budget="${esc(scope.id)}"
-          title="Edit scope and budget">
+          title="Click to edit budget">
           <small>Budget</small>
           ${esc(money(scope.budget))}
         </button>
@@ -183,6 +183,10 @@ function scopeCard(scope, children) {
 <tr>
   <td colspan="5">
     <div class="add-subscope">
+      <input
+        id="subscope-${esc(scope.id)}"
+        placeholder="New sub-scope name"
+        aria-label="New sub-scope name">
       <button
         class="add-subscope-btn"
         data-add-subscope="${esc(scope.id)}">

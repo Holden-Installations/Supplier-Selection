@@ -1,4 +1,4 @@
-name: Supplier Selection CI/CD
+name: APP NAME CI/CD
 
 on:
   push:
@@ -11,21 +11,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: supplier-selection-production
+  group: app-name-production
   cancel-in-progress: false
 
 jobs:
-  validate-commercial:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: node --test .github/tests/commercial.test.cjs
-      - run: node .github/tests/validate-static.cjs
   pipeline:
-    needs: validate-commercial
     uses: Holden-Installations/shared-workflows/.github/workflows/monday-deploy.yml@main
     with:
       app_id: '11846662'
