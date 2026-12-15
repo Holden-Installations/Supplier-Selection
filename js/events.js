@@ -6,7 +6,6 @@ function wireEvents() {
     if (!button) return;
 
     if (button.hasAttribute("data-refresh")) {
-      commercialCache.clear();
       loadBoard();
       return;
     }
@@ -72,7 +71,15 @@ function wireEvents() {
       return;
     }
 
-
+    if (button.dataset.item && state.contextBoard === BOARD_ID) {
+      monday
+        .execute("openItemCard", {
+          itemId: Number(button.dataset.item),
+        })
+        .catch((error) => {
+          AM.reportApiFailure(error);
+        });
+    }
   });
 
   root.addEventListener("change", (event) => {

@@ -457,17 +457,3 @@ footer {
   outline: none;
   border: none;
 }
-
-/* Commercial GUI extensions */
-.commercial-summary { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:10px 16px; border-top:1px solid #e6e9ef; background:#fafbfd; }
-.commercial-summary small { margin:0; }
-.commercial-info { padding:10px 12px; margin:8px 0; border:1px solid #e6e9ef; border-radius:6px; background:#fafbfd; overflow-wrap:anywhere; line-height:1.55; }
-.commercial-dialog label:not([data-material-option]) { display:flex; flex-direction:column; gap:6px; }
-.commercial-dialog label:has(input[type=checkbox]) { flex-direction:row; align-items:center; }
-.commercial-dialog .editor-actions { flex-wrap:wrap; }
-.commercial-dialog .commercial-materials { max-height:40vh; overflow:auto; border:1px solid #e6e9ef; border-radius:6px; padding:8px; }
-.commercial-materials label { display:flex; align-items:center; gap:8px; padding:6px; font-weight:400; }
-.commercial-materials label[hidden] { display:none !important; }
-.commercial-error { color:#b8324a; margin:0; }
-.commercial-file { font-size:12px; margin:2px 0; text-align:left; overflow-wrap:anywhere; }
-.row-actions { flex-wrap:wrap; }

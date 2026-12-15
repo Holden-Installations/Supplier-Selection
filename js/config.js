@@ -1,7 +1,7 @@
 const BOARD_ID = 5109239190;
 const SUBITEM_BOARD_ID = 5109239328;
 const SUPPLIER_BOARD_ID = 5100466671;
-const BUILD_VERSION = "v21-commercial-integrity";
+const BUILD_VERSION = "v20-budget-loading-fix";
 
 const SCOPE_COLS = {
   due: "date4",
@@ -16,5 +16,4 @@ const SUB_COLS = {
   quotations: "long_text_mm9pagq4",
   quotationFiles: "file_mm9phemx",
   specificationFiles: "file_mm9pee7y",
-  material: "board_relation_mm9p9v9y",
 };

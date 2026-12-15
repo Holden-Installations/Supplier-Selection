@@ -35,7 +35,7 @@ function quotationPanel(child) {
         </div>
 
         <div class="row-actions">
-          <button data-commercial-docs="${esc(child.id)}">
+          <button data-item="${esc(child.id)}">
             Manage Files
           </button>
 

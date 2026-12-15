@@ -110,7 +110,6 @@ async function fetchQuotationItem(itemId) {
           text
           ... on BoardRelationValue {
             linked_items { id name }
-            linked_item_ids
           }
           ... on FileValue {
             files {

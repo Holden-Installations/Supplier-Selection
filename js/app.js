@@ -43,11 +43,7 @@ monday
 
 let refreshTimer;
 
-monday.listen("events", ({ data } = {}) => {
-  const boardId = Number(data?.boardId || 0);
-  if (boardId === SUPPLIER_BOARD_ID || !boardId) commercialCache.delete("suppliers");
-  if (boardId === COMMERCIAL.materialBoard || !boardId) commercialCache.delete("materials");
-  if (boardId && ![BOARD_ID, SUBITEM_BOARD_ID, SUPPLIER_BOARD_ID, COMMERCIAL.materialBoard].includes(boardId)) return;
+monday.listen("events", () => {
   if (document.hidden || state.contextBoard !== BOARD_ID) return;
 
   clearTimeout(refreshTimer);
