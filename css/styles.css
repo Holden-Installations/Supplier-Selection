@@ -570,3 +570,14 @@ body{background:#f3f6fa;color:var(--ux-ink)}
 .p4-pending-child small{margin:0;color:#56718d}
 .p4-diagnostics{background:transparent;border:0;padding:2px 5px;color:#526b85;text-decoration:underline;font-size:11px}
 .p4-diagnostics:hover{color:#145cac;background:transparent}
+
+/* UI pass 5: compact financial summary, with important warnings retained. */
+.ux-financial-summary{padding:18px 20px;margin-bottom:16px;border-radius:12px;box-shadow:none}
+.ux-financial-summary .ux-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:0;align-items:center}
+.ux-financial-summary .ux-stat,.ux-financial-summary .ux-stat:first-child{padding:3px 14px;text-align:center;border:0;border-left:1px solid var(--ux-line)}
+.ux-financial-summary .ux-stat:first-child{border-left:0}
+.ux-financial-summary .ux-stat small{margin:0 0 7px;font-size:12px;line-height:1.3}
+.ux-financial-summary .ux-stat strong{font-size:clamp(18px,2.4vw,30px);letter-spacing:-.035em;line-height:1.2}
+.toolbar{padding-bottom:10px;margin-bottom:12px}.result-count{margin:8px 0}
+.ui-children-head{margin-bottom:5px}.ss-comparison .ss-section-head{padding:10px 14px}.ui-empty{padding:16px 12px}
+@media(max-width:600px){.ux-financial-summary{padding:12px 6px}.ux-financial-summary .ux-stat,.ux-financial-summary .ux-stat:first-child{padding:2px 6px}.ux-financial-summary .ux-stat small{font-size:10px}.ux-financial-summary .ux-stat strong{font-size:clamp(13px,3.2vw,18px);overflow-wrap:anywhere}}
