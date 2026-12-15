@@ -563,3 +563,10 @@ body{background:#f3f6fa;color:var(--ux-ink)}
 .p3-upload,[data-upload-status]{font-size:12px;color:#51677d;line-height:1.4;margin:4px 0;max-width:320px;white-space:normal;overflow-wrap:anywhere}
 .p3-summary,.p3-list{min-width:0}
 #p3-error[hidden]{display:none}
+
+/* Performance pass 4 — keep the document drawer out of the modal top layer. */
+.ss-dialog.ux-drawer.p4-nonmodal[open]{z-index:1000;outline:none;border-left:1px solid #dce5f0;background:#fff}
+.p4-pending-child{padding:14px 16px;margin:8px 0;border:1px dashed #b6c8dd;border-radius:10px;background:#f6f9fd;color:#35546b;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.p4-pending-child small{margin:0;color:#56718d}
+.p4-diagnostics{background:transparent;border:0;padding:2px 5px;color:#526b85;text-decoration:underline;font-size:11px}
+.p4-diagnostics:hover{color:#145cac;background:transparent}
