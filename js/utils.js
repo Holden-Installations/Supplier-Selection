@@ -21,8 +21,8 @@ function textOf(item, id) {
 }
 
 function numOf(item, id) {
-  const value = textOf(item, id);
-  if (!value.trim()) return null;
+  const value = String(textOf(item, id) ?? "").trim();
+  if (!value) return null;
 
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
