@@ -18,6 +18,7 @@ const ITEM_FIELDS = `
       text
       ... on BoardRelationValue {
   linked_items { id name }
+  linked_item_ids
   display_value
 }
 ... on FileValue {

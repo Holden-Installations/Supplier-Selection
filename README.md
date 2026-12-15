@@ -39,8 +39,7 @@ from another file.
 ## Boards
 
 The board IDs are fixed in `js/config.js`: Bulk Orders `5109239190`, its sub-scopes board `5109239328` and the
-Supplier Register `5100466671`. Because the board ID is fixed, the view shows the new Bulk Orders board even
-when it is opened on Bulk Orders (SS) `5101746025`.
+Supplier Register `5100466671`. The app verifies that its current context is Bulk Orders before accessing or changing records. Bulk Orders (SS) `5101746025` is not a supported host.
 
 Quotations are saved as JSON in the long-text column set in `SUB_COLS.quotations` in `js/config.js`. Quotation text
 is limited to 2,000 characters.
@@ -61,10 +60,30 @@ workflow (`Holden-Installations/shared-workflows`, `monday-deploy.yml`). Pull re
 it can be started by hand from the Actions tab. It needs the `MONDAY_API_TOKEN` repository secret.
 
 When you release, update `BUILD_VERSION` in `js/config.js`. When you change the CSS, bump the `?v=` stamp on its
-`<link>` in `index.html` (currently `17`).
+`<link>` in `index.html` (currently `18`).
 
 Release steps (handover document, Section 8.7.5):
 1. Make the change on a branch and open a pull request.
 2. Test it against a test board.
 3. Merge; the pipeline deploys it to monday code as a new app version.
 4. Tag the release and record it in the app version register (handover document, Section 9.3).
+
+## Commercial GUI and data integrity (v21)
+
+- Open the view on Bulk Orders `5109239190`. The old Bulk Orders (ss) board is not a supported write context.
+- `js/commercial.js` extends the existing view, editors, data loaders and mutation guards. Its script must load after the quotation editor and before app startup. It supplies the active implementations of the overridden functions.
+- Scope create/edit, archive of empty scopes, sub-scope create/rename/archive, supplier contacts, quotations, award amount, document upload/preview, material links and date display are available in the view. Archive guards prevent removal of records containing procurement history.
+- One current quotation per supplier per sub-scope is supported. Quote documents are exclusive to a quotation; shared specifications can be associated with multiple quotes. Uploads are retained even if the editor is cancelled. Select documents explicitly after upload; they are not automatically attributed to a supplier.
+- A quote remains distinct from the agreed award. Mark ordered records an order already placed; it does not issue a purchase order or create a Xero transaction.
+- Decision dates use the existing Bulk Orders due-date column. Required order/PO/site dates are read from linked Material Orders (ss) `5100466517`. The newer Material Orders board `5109882295` has a different schema and is not substituted or migrated by this release. New links must match the material record's Project relation to the Bulk Orders project group title.
+- Data remains on monday.com. The app uses the current user's monday SDK session and board permissions; no API token is embedded by this release. The board and required column schemas are verified before mutations. The existing monitoring integration is unchanged.
+- Version-1 quotations remain in the existing long-text column. monday limits this field to 2,000 characters; writes above the limit, duplicate IDs, conflicting awards and unavailable documents are rejected rather than truncated. A larger quotation-storage design requires an approved board schema and migration.
+- A local per-record lock and optimistic re-reads prevent most stale or duplicate UI writes. monday mutations do not provide a documented atomic compare-and-swap operation; simultaneous edits from different clients can still race. Re-read records after a verification error; do not blindly retry a write.
+- For local validation (Node.js 22, no npm dependencies):
+
+  ```sh
+  node --test .github/tests/commercial.test.cjs
+  node .github/tests/validate-static.cjs
+  ```
+
+  These checks exercise data contracts and mocked mutations, compile the JavaScript and validate the static deployment inputs. They do not authenticate to monday or exercise the live browser UI. The release requires acceptance testing on an approved test setup with the app's read/write scopes and the intended board access. The existing deployment workflow deploys a push to main; the local installer does not commit, push or deploy.
